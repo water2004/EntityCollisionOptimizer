@@ -1,12 +1,11 @@
 package org.edtp.entitycollisionoptimizer;
 
 import com.mojang.logging.LogUtils;
-import org.edtp.entitycollisionoptimizer.commands.CollisionOptimizerCommand;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
-import org.edtp.entitycollisionoptimizer.natives.FFMBackend;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.commands.CollisionOptimizerCommand;
 import org.slf4j.Logger;
 
 public class EntityCollisionOptimizer implements ModInitializer {
@@ -16,9 +15,6 @@ public class EntityCollisionOptimizer implements ModInitializer {
     public void onInitialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 CollisionOptimizerCommand.register(dispatcher));
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            CollisionFrame.destroy();
-            FFMBackend.destroy();
-        });
+        ServerLevelEvents.UNLOAD.register((server, level) -> CollisionAccess.of(level).close());
     }
 }

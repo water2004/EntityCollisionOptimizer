@@ -21,7 +21,7 @@ public abstract class VanillaEntityQueryMixin<T extends EntityAccess> {
     @WrapMethod(method = "getEntities(Lnet/minecraft/world/phys/AABB;Lnet/minecraft/util/AbortableIterationConsumer;)V")
     private void eco$vanillaQuery(AABB box, AbortableIterationConsumer<T> consumer, Operation<Void> original) {
         if (VanillaEntityQueries.active()) {
-            // These are the original method's delegates; neither is intercepted by the native query mixin.
+            // These are the original method's delegates; neither is intercepted by the index query mixin.
             forEachAccessibleNonEmptySection(box, section -> section.getEntities(box, consumer));
         } else {
             original.call(box, consumer);

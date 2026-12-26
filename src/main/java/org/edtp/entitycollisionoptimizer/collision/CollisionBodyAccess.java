@@ -1,14 +1,12 @@
 package org.edtp.entitycollisionoptimizer.collision;
 
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.natives.CollisionStateTable;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionStateTable;
 
 /** Shared body access boundary, including field accessors merged into Entity by other mixins. */
 public interface CollisionBodyAccess {
     Vec3 eco$readVelocity();
     void eco$writeVelocity(Vec3 value);
-    boolean eco$readNeedsSync();
-    void eco$writeNeedsSync(boolean value);
     void eco$writeNoPhysics(boolean value);
     void eco$writePosition(Vec3 value);
     void eco$invalidatePushState();

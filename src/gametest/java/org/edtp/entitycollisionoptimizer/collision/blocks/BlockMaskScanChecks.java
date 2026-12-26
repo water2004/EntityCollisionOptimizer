@@ -22,6 +22,7 @@ public final class BlockMaskScanChecks {
         }
         packedRowUpdates(helper);
         liveRowAndNestedCursors(helper);
+        boundaryOrder(helper);
         EntityCollisionOptimizer.LOGGER.info("ECO_BLOCK_MASK_SCAN comparisons={} phases=4 ordered=true negative_coordinates=true missing_sections=true packed_updates=true live_row_mutation=true nested=true result=passed", comparisons);
     }
 
@@ -66,7 +67,7 @@ public final class BlockMaskScanChecks {
         int sectionWidth = (maxX >> 4) - (minX >> 4) + 1, sectionHeight = (maxY >> 4) - (minY >> 4) + 1;
         int volume = width * height * (maxZ - minZ + 1), cursor = 0, comparisons = 0;
         try (BlockMaskScan scan = injected(helper, box, rows, true)) {
-            LevelChunkSection[] sections = (LevelChunkSection[]) field(field(scan, "storage"), "sections");
+            LevelChunkSection[] sections = (LevelChunkSection[]) field(scan, "sections");
             for (int calls = 0;; calls++) {
                 if (phase == 3) {
                     int changed = calls * 37 & 4095;
@@ -90,8 +91,8 @@ public final class BlockMaskScanChecks {
                     helper.assertTrue(!scan.next(), "completed cursor remains exhausted");
                     return comparisons;
                 }
-                helper.assertTrue(scan.x() == expected[0] && scan.y() == expected[1] && scan.z() == expected[2]
-                        && scan.section() == sections[expected[3]], "ordered coordinate and section identity");
+                helper.assertTrue(scan.x == expected[0] && scan.y == expected[1] && scan.z == expected[2]
+                        && scan.section == sections[expected[3]], "ordered coordinate and section identity");
                 comparisons++;
                 helper.assertTrue(calls < volume, "cursor makes progress");
             }
@@ -106,28 +107,50 @@ public final class BlockMaskScanChecks {
         AABB box = new AABB(1.2, 1.2, 1.2, 3.8, 1.8, 1.8);
         try (BlockMaskScan outer = injected(helper, box, rows, false);
              BlockMaskScan inner = injected(helper, box, rows, false)) {
-            helper.assertTrue(outer.next() && outer.x() == 1, "outer first candidate");
+            helper.assertTrue(outer.next() && outer.x == 1, "outer first candidate");
             rows.update(3 | 1 << 4 | 1 << 8, 0);
             rows.update(2 | 1 << 4 | 1 << 8, 1);
-            helper.assertTrue(outer.next() && outer.x() == 2, "same-row callback insertion is visible");
-            helper.assertTrue(inner.next() && inner.x() == 1 && inner.next() && inner.x() == 2, "nested cursor owns independent progress");
+            helper.assertTrue(outer.next() && outer.x == 2, "same-row callback insertion is visible");
+            helper.assertTrue(inner.next() && inner.x == 1 && inner.next() && inner.x == 2, "nested cursor owns independent progress");
             helper.assertTrue(!outer.next() && !inner.next(), "same-row callback removal is visible");
         }
         try (BlockMaskScan abandoned = injected(helper, box, rows, false)) {
-            helper.assertTrue(abandoned.next() && abandoned.x() == 1, "early-return cursor first candidate");
+            helper.assertTrue(abandoned.next() && abandoned.x == 1, "early-return cursor first candidate");
         }
         try (BlockMaskScan reused = injected(helper, box, rows, false)) {
-            helper.assertTrue(reused.next() && reused.x() == 1 && reused.next() && reused.x() == 2
+            helper.assertTrue(reused.next() && reused.x == 1 && reused.next() && reused.x == 2
                     && !reused.next(), "pooled progress restarts after an early return");
         }
     }
 
+    private static void boundaryOrder(GameTestHelper helper) {
+        CollisionRows rows = new CollisionRows();
+        int row = 1 << 4 | 1;
+        rows.initialize(row, planes(3) << 13 | planes(1) << 14 | planes(3) << 15);
+        // X=13 and X=15 occupy the upper mask plane. X=14 must still be returned between them.
+        AABB box = new AABB(14.2, 1.2, 1.2, 14.8, 1.8, 1.8);
+        try (BlockMaskScan scan = injected(helper, box, rows, false)) {
+            helper.assertTrue(scan.next() && scan.x == 13, "left boundary precedes the interior");
+            rows.update(row << 4 | 15, planes(1));
+            helper.assertTrue(scan.next() && scan.x == 14, "interior survives boundary mutation");
+            helper.assertTrue(!scan.next(), "right boundary no longer has a large shape");
+        }
+
+        box = new AABB(15.2, 1.2, 1.2, 15.8, 1.8, 1.8);
+        try (BlockMaskScan scan = injected(helper, box, rows, false)) {
+            helper.assertTrue(scan.next() && scan.x == 15, "last interior bit precedes the next section");
+            rows.update(row << 4, planes(3));
+            helper.assertTrue(scan.next() && scan.x == 16, "callback adds a boundary across the section edge");
+            helper.assertTrue(!scan.next(), "no repeated candidates after a section change");
+        }
+    }
+
     private static BlockMaskScan injected(GameTestHelper helper, AABB box, CollisionRows rows, boolean missing) {
-        BlockMaskScan scan = new BlockMaskScan(helper.getLevel(), box);
-        Object storage = field(scan, "storage");
-        CollisionRows[] masks = (CollisionRows[]) field(storage, "rows");
+        BlockMaskScan scan = BlockMaskScan.acquire();
+        scan.prepare(helper.getLevel(), box);
+        CollisionRows[] masks = (CollisionRows[]) field(scan, "rows");
         Arrays.fill(masks, null);
-        int count = (Integer) field(storage, "sectionCount");
+        int count = (Integer) field(scan, "sectionCount");
         for (int i = 0; i < count; i++) if (!missing || i % 5 != 3) masks[i] = rows;
         return scan;
     }

@@ -9,7 +9,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -33,7 +32,6 @@ final class HardCollisionParity {
         extras.add(boatSource);
         int comparisons = 0;
         try {
-            CollisionFrame.begin(level);
             AABB sourceBox = source.getBoundingBox();
             AABB[] scans = {
                     sourceBox,
@@ -49,7 +47,6 @@ final class HardCollisionParity {
         } finally {
             source.discard();
             extras.forEach(Entity::discard);
-            CollisionFrame.end(level);
         }
         EntityCollisionOptimizer.LOGGER.info(
                 "ECO_HARD_COLLISION_PARITY scan_comparisons={} boats=2 zombies=2 result=passed",

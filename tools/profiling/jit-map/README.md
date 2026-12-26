@@ -1,24 +1,23 @@
 # Windows JIT + native CPU attribution
 
-This is an opt-in **profiling agent**, not a collision backend. Its sources and DLL are outside the mod's source sets, native build and release JAR. Loading it does not disable JIT compilation/inlining or modify Java bytecode. Only the game JVM receives `-agentpath`; never put the agent in `JAVA_TOOL_OPTIONS`.
+This is an opt-in **profiling agent**, not a collision backend. Its sources and DLL are outside the mod's source sets and release JAR. Loading it does not disable JIT compilation/inlining or modify Java bytecode. Only the game JVM receives `-agentpath`; never put the agent in `JAVA_TOOL_OPTIONS`.
 
-Build with the repository's Windows CMake wrapper and `-DECO_JDK=<JDK directory>`, using an output directory outside the repository. The project only needs JDK headers, not a JVM import library. Compile the three analyzer Java sources with Java 25 into an external directory; run `JitMapTest` there. `Smoke.java` exercises actual compiled-method callbacks. Output paths must be new: the agent uses exclusive creation.
+Build with CMake on Windows and `-DECO_JDK=<JDK directory>`, using an output directory outside the repository. The project only needs JDK headers, not a JVM import library. Compile the three analyzer Java sources with Java 25 into an external directory; run `JitMapTest` there. `Smoke.java` exercises actual compiled-method callbacks. Output paths must be new: the agent uses exclusive creation.
 
 Example capture arguments in addition to the normal benchmark options:
 
 ```text
--PnativeSymbols
 -PjitMapAgent=<profile-dir>\jit-map-build\EcoJitMap.dll
 -PjitMapOutput=<profile-dir>\capture.tsv
 -PjfrOutput=<profile-dir>\capture.jfr
 ```
 
-With user authorization, launch `tools/profiling/WprCapture.ps1` elevated with `-BenchmarkLog`, `-Trace`, and `-StatusLog`. It records CPU only during the benchmark, stops only a recording it started, and times out if the benchmark does not finish. Freeze the matching collision DLL/PDB before rebuilding. Raw ETL is system-wide and stays local.
+With user authorization, launch `tools/profiling/WprCapture.ps1` elevated with `-BenchmarkLog`, `-Trace`, and `-StatusLog`. It records CPU only during the benchmark, stops only a recording it started, and times out if the benchmark does not finish. Keep the matching JVM binaries and symbols for attribution. Raw ETL is system-wide and stays local.
 
 Export all PerfInfo/Image events, including image rundown before the measurement window:
 
 ```powershell
-$env:_NT_SYMBOL_PATH='<frozen DLL/PDB directory>'
+$env:_NT_SYMBOL_PATH='<matching symbols directory>'
 xperf -i capture.etl -symbols -o samples.csv -a dumper -provider '{ce1dbfb4-137e-4da6-87b0-3f59aa102cbc}' '{2cb15d1d-5fc1-11d2-abe1-00a0c911f518}'
 xperf -i capture.etl -a tracestats -timespan
 xperf -i capture.etl -a profile -freq

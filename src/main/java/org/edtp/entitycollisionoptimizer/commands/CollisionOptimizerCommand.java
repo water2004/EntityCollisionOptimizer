@@ -5,9 +5,7 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import org.edtp.entitycollisionoptimizer.natives.FFMBackend;
 
-/** Explicit public controls; internal config fields are never reflected into commands. */
 public final class CollisionOptimizerCommand {
     private CollisionOptimizerCommand() {}
 
@@ -20,7 +18,7 @@ public final class CollisionOptimizerCommand {
 
     private static int status(CommandContext<CommandSourceStack> context) {
         context.getSource().sendSuccess(() -> Component.literal(
-                "Entity Collision Optimizer: FFM initialized=" + FFMBackend.isInitialized()), false);
+                "Entity Collision Optimizer: Java SoA"), false);
         return 1;
     }
 }

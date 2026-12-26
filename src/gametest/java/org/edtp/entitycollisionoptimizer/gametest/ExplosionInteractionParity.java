@@ -16,7 +16,6 @@ import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.WindChargeTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -62,7 +61,6 @@ final class ExplosionInteractionParity {
                     new Vec3(7.5, 1.1, 4.5));
             actor.setNoGravity(true);
             actor.setDeltaMovement(Vec3.ZERO);
-            CollisionFrame.begin(helper.getLevel());
             if (actor instanceof PrimedTnt tnt) {
                 tnt.setFuse(1);
                 tnt.tick();
@@ -80,7 +78,7 @@ final class ExplosionInteractionParity {
             for (int step = 0; step < 8; step++) {
                 for (Entity entity : targets) {
                     if (!entity.isRemoved()) {
-                        if (entity instanceof LivingEntity living) ((LivingEntityTestInvoker) living).entityCollisionOptimizer$invokePushEntities();
+                        if (entity instanceof LivingEntity living) ((LivingEntityTestInvoker) living).eco$invokePushEntities();
                         Vec3 before = entity.position();
                         entity.move(MoverType.SELF, entity.getDeltaMovement());
                         entity.applyEffectsFromBlocks(before, entity.position());

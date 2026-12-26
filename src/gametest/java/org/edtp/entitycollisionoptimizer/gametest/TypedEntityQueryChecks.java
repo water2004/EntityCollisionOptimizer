@@ -4,12 +4,12 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.zombie.Zombie;
-import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.entity.EntitySectionStorage;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.entity.Visibility;
 import net.minecraft.world.phys.AABB;
-import org.edtp.entitycollisionoptimizer.collision.TypedEntityQueries;
-import org.edtp.entitycollisionoptimizer.natives.NativeEntityQueryProbe;
+import org.edtp.entitycollisionoptimizer.collision.entity.EntityQueryPlan;
+import org.edtp.entitycollisionoptimizer.collision.entity.EntityQueryProbe;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,13 +23,13 @@ final class TypedEntityQueryChecks {
         List<Zombie> exact = zombies.stream().filter(entity -> entity.getClass() == Zombie.class).toList();
         helper.assertValueEqual(exact.size(), 6, "exact-class fixture must exclude the husk");
 
-        try (var observation = new NativeEntityQueryProbe()) {
+        try (var observation = new EntityQueryProbe()) {
             helper.assertValueEqual(level.getEntities(EntityTypeTest.forClass(Zombie.class), query, entity -> true),
                     zombies, "typed traversal retains subclass membership and section order");
-            helper.assertTrue(observation.calls() <= 1, "a typed query never downcalls once per section");
+            helper.assertTrue(observation.calls() <= 1, "a typed query does not scan the index per section");
         }
-        // Exact and custom type tests retain Java filtering, regardless of native results.
-        try (var injection = new NativeEntityQueryProbe(NativeEntityQueryProbe.Fault.EMPTY)) {
+        // Exact and custom type tests retain Java filtering, regardless of index results.
+        try (var injection = new EntityQueryProbe(EntityQueryProbe.Fault.EMPTY)) {
             helper.assertValueEqual(level.getEntities(EntityTypeTest.forExactClass(Zombie.class), query, entity -> true),
                     exact, "exact-class traversal must still apply tryCast");
 
@@ -48,10 +48,10 @@ final class TypedEntityQueryChecks {
             helper.assertValueEqual(inspected, zombies, "only the typed collection is inspected, in section order");
 
             verifyAbort(helper, query, zombies);
-            helper.assertValueEqual(injection.calls(), 0, "custom and exact-class queries must not reach native");
+            helper.assertValueEqual(injection.calls(), 0, "custom and exact-class queries must not reach the index");
         }
 
-        try (var observation = new NativeEntityQueryProbe()) {
+        try (var observation = new EntityQueryProbe()) {
             AABB narrow = zombies.getFirst().getBoundingBox();
             helper.assertValueEqual(level.getEntities(EntityTypeTest.forClass(Zombie.class), narrow, entity -> true),
                     zombies.stream().filter(entity -> entity.getBoundingBox().intersects(narrow)).toList(),
@@ -67,15 +67,15 @@ final class TypedEntityQueryChecks {
             });
             helper.assertValueEqual(outer, zombies, "nested typed query must not disturb the outer traversal");
             helper.assertValueEqual(nested, List.of(anchor), "nested query retains its own spatial bounds");
-            helper.assertTrue(observation.calls() <= 3, "three queries use at most three native batches");
+            helper.assertTrue(observation.calls() <= 3, "three queries use at most three index batches");
         }
         verifySelectivePlan(helper, query, sectionOrder);
-        verifyNativeAbort(helper, query, sectionOrder);
-        for (var fault : NativeEntityQueryProbe.Fault.values()) {
-            try (var injection = new NativeEntityQueryProbe(fault)) {
+        verifyIndexAbort(helper, query, sectionOrder);
+        for (var fault : EntityQueryProbe.Fault.values()) {
+            try (var injection = new EntityQueryProbe(fault)) {
                 List<Entity> corrupted = level.getEntities(EntityTypeTest.forClass(Entity.class), query, entity -> true);
                 helper.assertTrue(injection.calls() > 0 && !corrupted.equals(sectionOrder),
-                        "independent fixture order must detect dense native query fault " + fault);
+                        "independent fixture order must detect dense index query fault " + fault);
             }
         }
     }
@@ -102,14 +102,14 @@ final class TypedEntityQueryChecks {
         helper.assertValueEqual(inspected, prefix, "abort stops filtering as well as callbacks across sections");
     }
 
-    private static void verifyNativeAbort(GameTestHelper helper, AABB query, List<Entity> sectionOrder) {
+    private static void verifyIndexAbort(GameTestHelper helper, AABB query, List<Entity> sectionOrder) {
         List<Entity> limited = new ArrayList<>();
-        try (var observation = new NativeEntityQueryProbe()) {
+        try (var observation = new EntityQueryProbe()) {
             helper.getLevel().getEntities(EntityTypeTest.forClass(Entity.class), query, entity -> true, limited, 1);
-            helper.assertValueEqual(limited, sectionOrder.subList(0, 1), "native-backed typed abort retains order");
-            helper.assertValueEqual(observation.calls(), 1, "a dense query uses one native batch");
+            helper.assertValueEqual(limited, sectionOrder.subList(0, 1), "indexed typed abort retains order");
+            helper.assertValueEqual(observation.calls(), 1, "a dense query uses one index batch");
             helper.assertValueEqual(observation.resultSizes(), List.of(sectionOrder.size()),
-                    "dense native queries preserve the existing batch-before-callback behavior");
+                    "dense indexed queries preserve the existing batch-before-callback behavior");
         }
     }
 
@@ -120,16 +120,14 @@ final class TypedEntityQueryChecks {
         Entity stand = sectionOrder.stream().filter(entity -> !(entity instanceof Zombie)).findFirst().orElseThrow();
         section.add(zombie);
         section.add(stand);
-        try (var observation = new NativeEntityQueryProbe()) {
+        try (var observation = new EntityQueryProbe()) {
             var type = EntityTypeTest.<Entity, Zombie>forClass(Zombie.class);
-            helper.assertTrue(!TypedEntityQueries.query(helper.getLevel(), storage, type, query, entity -> {
-                throw new AssertionError("Selective plans must defer to original Java traversal");
-            }), "a selective class collection retains the original method");
+            helper.assertValueEqual(EntityQueryPlan.typed(storage, type, query), EntityQueryPlan.VANILLA,
+                "a selective class collection retains the original method");
             section.remove(zombie);
-            helper.assertTrue(TypedEntityQueries.query(helper.getLevel(), storage, type, query, entity -> {
-                throw new AssertionError("An absent class must not invoke the consumer");
-            }), "an empty class query is complete without native");
-            helper.assertValueEqual(observation.calls(), 0, "selective and empty plans do not invoke native");
+            helper.assertValueEqual(EntityQueryPlan.typed(storage, type, query), EntityQueryPlan.EMPTY,
+                "an empty class query needs no index scan");
+            helper.assertValueEqual(observation.calls(), 0, "selective and empty plans do not invoke the index");
         }
     }
 

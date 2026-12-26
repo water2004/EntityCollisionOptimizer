@@ -8,9 +8,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.VanillaMethodDetector;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityVelocityAccessor;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,22 +27,20 @@ final class CollisionContractParity {
         team.setCollisionRule(Team.CollisionRule.NEVER);
         level.getScoreboard().addPlayerToTeam(owner.getScoreboardName(), team);
         try {
-            CollisionFrame.begin(level);
             ordered(helper, source, "wild pet");
             pet.setTame(true, false);
             pet.setOwner(owner);
             helper.assertTrue(pet.getTeam() == team, "pet must inherit owner's team");
-            ordered(helper, source, "same-frame tame and owner assignment");
+            ordered(helper, source, "same-tick tame and owner assignment");
             pet.setOwner(null);
-            ordered(helper, source, "same-frame owner removal");
+            ordered(helper, source, "same-tick owner removal");
             pet.setOwner(owner);
-            ordered(helper, source, "same-frame owner restoration");
+            ordered(helper, source, "same-tick owner restoration");
             pet.setTame(false, false);
-            ordered(helper, source, "same-frame untame");
+            ordered(helper, source, "same-tick untame");
         } finally {
             source.discard(); pet.discard(); owner.discard();
             level.getScoreboard().removePlayerTeam(team);
-            CollisionFrame.end(level);
         }
     }
 
@@ -53,7 +50,7 @@ final class CollisionContractParity {
         try {
             var source = CollisionTestSupport.spawnZombie(helper, new Vec3(3.5, 2, 3.5));
             entities.add(source);
-            // Deliberately straddle native cells and Minecraft sections, with shuffled insertion order.
+            // Deliberately straddle Minecraft section boundaries, with shuffled insertion order.
             double x = ((int) Math.floor(source.getX()) >> 4) * 16 + 16;
             double z = ((int) Math.floor(source.getZ()) >> 4) * 16 + 16;
             source.setPos(x, source.getY(), z);
@@ -62,7 +59,6 @@ final class CollisionContractParity {
                 target.setPos(x + (i % 3 - 1) * 0.18, source.getY(), z + (i / 3 == 0 ? -0.12 : 0.12));
                 entities.add(target);
             }
-            CollisionFrame.begin(level);
             ordered(helper, source, "section and cell boundaries");
             Entity moved = entities.get(2);
             Vec3 original = moved.position();
@@ -75,7 +71,6 @@ final class CollisionContractParity {
             ordered(helper, source, "section reentry appends to section order");
         } finally {
             entities.forEach(Entity::discard);
-            CollisionFrame.end(level);
         }
     }
 
@@ -87,15 +82,15 @@ final class CollisionContractParity {
             Vec3 expected = target.getDeltaMovement();
             target.setDeltaMovement(Vec3.ZERO);
             source.setDeltaMovement(Vec3.ZERO);
-            CollisionFrame.begin(helper.getLevel());
-            try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
-                helper.assertTrue(batch.size() == 1 && batch.usesNativePush(0), "visibility test must use native batch");
-                batch.applyNativeRun(source, 0, 1);
+            try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
+                helper.assertTrue(batch.size() == 1 && batch.usesBatchPush(0), "visibility test must use index batch");
+                batch.applyPushRun(source, 0, 1);
             }
-            NativeImpulseParity.exact(helper, ((EntityVelocityAccessor) target).eco$rawVelocity(), expected,
-                    "native push must immediately update canonical velocity, without calling its getter");
+            ImpulseParity.exact(helper, ((EntityVelocityAccessor) target).eco$rawVelocity(), expected,
+                    "batch push must immediately update canonical velocity, without calling its getter");
         } finally {
-            source.discard(); target.discard(); CollisionFrame.end(helper.getLevel());
+            source.discard();
+            target.discard();
         }
     }
 
@@ -104,8 +99,8 @@ final class CollisionContractParity {
                 source, source.getBoundingBox(), EntitySelector.pushableBy(source)));
         List<Entity> actual = new ArrayList<>();
         var team = source.getTeam();
-        try (var batch = CollisionFrame.collectPushable(source, team,
-                team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule(), true)) {
+        try (var batch = CollisionAccess.of(source).collectPushable(
+            source, team, team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule())) {
             for (int i = 0; i < batch.size(); i++) actual.add(batch.target(i));
         }
         helper.assertTrue(actual.equals(expected), label + ": ordered candidates expected "

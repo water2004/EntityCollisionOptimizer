@@ -1,8 +1,8 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.core.SectionPos;
-import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.entity.Entity;
@@ -14,8 +14,7 @@ import net.minecraft.world.level.entity.Visibility;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
-import org.edtp.entitycollisionoptimizer.natives.NativeEntityQueryProbe;
+import org.edtp.entitycollisionoptimizer.collision.entity.EntityQueryProbe;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +23,7 @@ import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.id
 import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.spawnEntity;
 import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.spawnZombie;
 
-/** Independent untyped-query oracle and contracts for the Java/native query boundary. */
+/** Independent untyped-query oracle and contracts for the index query path. */
 final class EntityQueryParity {
     private static final EntityTypeTest<Entity, Zombie> ZOMBIES = EntityTypeTest.forClass(Zombie.class);
 
@@ -46,10 +45,10 @@ final class EntityQueryParity {
         );
         AABB query = fixtures.stream().map(Entity::getBoundingBox)
                 .reduce(AABB::minmax).orElseThrow().inflate(0.25);
+        List<Entity> padding = new ArrayList<>();
 
         try {
             verifyUnboundStorage(helper, fixtures.getFirst());
-            // end() is a frame boundary, not a switch back to vanilla queries.
             QueryTrace expected = VanillaEntityQueries.call(() -> trace(level, query, fixtures.getFirst()));
             helper.assertTrue(expected.all.size() == fixtures.size()
                             && identitySet(expected.all).equals(identitySet(fixtures)),
@@ -57,7 +56,11 @@ final class EntityQueryParity {
             helper.assertValueEqual(expected.nested, List.of(fixtures.getFirst()),
                     "reference nested query must have fewer spatial hits than the outer query");
 
-            CollisionFrame.begin(level);
+            try (var observation = new EntityQueryProbe()) {
+                assertMatches(helper, trace(level, query, fixtures.getFirst()), expected);
+                helper.assertValueEqual(observation.calls(), 0, "sparse untyped queries retain Java traversal");
+            }
+            padding.addAll(CollisionTestSupport.fillSectionOutsideQuery(helper, fixtures.get(1), query));
             TypedEntityQueryChecks.verify(helper, query, expected.all);
             QueryTrace actual = trace(level, query, fixtures.getFirst());
 
@@ -71,8 +74,8 @@ final class EntityQueryParity {
                     actual.all.size()
             );
         } finally {
+            padding.forEach(Entity::discard);
             for (Entity fixture : fixtures) fixture.discard();
-            CollisionFrame.end(level);
         }
     }
 
@@ -114,21 +117,21 @@ final class EntityQueryParity {
 
     private static void verifyFaultDetection(GameTestHelper helper, ServerLevel level, AABB query,
                                              Entity nestedAnchor, QueryTrace expected) {
-        for (var fault : NativeEntityQueryProbe.Fault.values()) {
-            try (var injection = new NativeEntityQueryProbe(fault)) {
+        for (var fault : EntityQueryProbe.Fault.values()) {
+            try (var injection = new EntityQueryProbe(fault)) {
                 QueryTrace reference = VanillaEntityQueries.call(() -> trace(level, query, nestedAnchor));
-                helper.assertValueEqual(injection.calls(), 0, "reference must never invoke native entity query");
+                helper.assertValueEqual(injection.calls(), 0, "reference must never invoke indexed entity query");
                 assertMatches(helper, reference, expected);
 
                 QueryTrace corrupted = trace(level, query, nestedAnchor);
-                helper.assertTrue(injection.calls() > 0, "actual query must reach injected native handle");
+                helper.assertTrue(injection.calls() > 0, "actual query must reach injected index probe");
                 boolean rejected = false;
                 try {
                     assertMatches(helper, corrupted, reference);
                 } catch (GameTestAssertException mismatch) {
                     rejected = true;
                 }
-                helper.assertTrue(rejected, "parity assertion must reject native query fault " + fault);
+                helper.assertTrue(rejected, "parity assertion must reject index query fault " + fault);
                 EntityCollisionOptimizer.LOGGER.info("ECO_ENTITY_QUERY_MUTATION fault={} detected=true", fault);
             }
         }

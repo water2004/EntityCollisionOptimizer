@@ -14,7 +14,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRule;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,7 +37,6 @@ final class InteractionScene implements AutoCloseable {
         this.maxX = maxX;
         this.maxY = maxY;
         this.maxZ = maxZ;
-        CollisionFrame.end(helper.getLevel());
         // GameTest environments disable some damage rules; compare normal survival interactions.
         for (var rule : List.of(GameRules.PVP, GameRules.FALL_DAMAGE, GameRules.FIRE_DAMAGE,
                 GameRules.DROWNING_DAMAGE, GameRules.FREEZE_DAMAGE)) {
@@ -105,7 +103,6 @@ final class InteractionScene implements AutoCloseable {
     }
 
     @Override public void close() {
-        CollisionFrame.end(helper.getLevel());
         for (Entity entity : entities) {
             if (entity instanceof net.minecraft.server.level.ServerPlayer player) {
                 player.connection.disconnect(net.minecraft.network.chat.Component.literal("GameTest fixture complete"));

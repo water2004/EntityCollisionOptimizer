@@ -3,10 +3,10 @@ package org.edtp.entitycollisionoptimizer.gametest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.scores.Team;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Team;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.*;
 
@@ -26,14 +26,12 @@ final class CollisionImpulseParity {
                 helper.assertValueEqual(actual.health, expected.health, "impulse observation health " + scenario);
             }
         } finally {
-            CollisionFrame.end(level);
             level.getGameRules().set(GameRules.MAX_ENTITY_CRAMMING, cramming, level.getServer());
         }
     }
 
     private static Outcome run(GameTestHelper helper, boolean enabled, int scenario) {
         var level = helper.getLevel();
-        CollisionFrame.end(level);
         Zombie source = spawnZombie(helper, new Vec3(1.5, 1, 18.5));
         Zombie target = spawnZombie(helper, new Vec3(1.7, 1, 18.6));
         try {
@@ -47,18 +45,18 @@ final class CollisionImpulseParity {
                 source.getRandom().setSeed(seedWhoseNextIntSucceeds(source, 4));
             }
             if (enabled) {
-                CollisionFrame.begin(level);
                 boolean covered = false;
-                try (var batch = CollisionFrame.collectPushable(source, source.getTeam(),
-                        source.getTeam() == null
-                                ? Team.CollisionRule.ALWAYS : source.getTeam().getCollisionRule(), true)) {
+                var capturedTeam = source.getTeam();
+                try (var batch = CollisionAccess.of(source).collectPushable(
+                    source,
+                    capturedTeam, capturedTeam == null ? Team.CollisionRule.ALWAYS : capturedTeam.getCollisionRule())) {
                     for (int i = 0; i < batch.size(); i++) {
-                        if (batch.target(i) == target) covered = batch.usesNativePush(i);
+                        if (batch.target(i) == target) covered = batch.usesBatchPush(i);
                     }
                 }
-                helper.assertTrue(covered, "ordinary zombie pair must use native impulse calculation");
+                helper.assertTrue(covered, "ordinary zombie pair must use batched impulse calculation");
             }
-            ((LivingEntityTestInvoker) source).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) source).eco$invokePushEntities();
             boolean immediateSync = target.needsSync;
             switch (scenario) {
                 case 0 -> target.setDeltaMovement(new Vec3(0.75, 0.5, -0.25));
@@ -70,7 +68,6 @@ final class CollisionImpulseParity {
             }
             return new Outcome(source.getDeltaMovement(), target.getDeltaMovement(), immediateSync, source.getHealth());
         } finally {
-            CollisionFrame.end(level);
             source.discard();
             target.discard();
             level.getGameRules().set(GameRules.MAX_ENTITY_CRAMMING, 0, level.getServer());

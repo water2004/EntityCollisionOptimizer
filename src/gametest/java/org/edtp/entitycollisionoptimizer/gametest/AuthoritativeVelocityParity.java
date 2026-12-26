@@ -7,14 +7,14 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityVelocityAccessor;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Delay observation, not physics: compare repeated native runs to the actual vanilla push sequence. */
+/** Delay observation, not physics: compare repeated batch runs to the actual vanilla push sequence. */
 final class AuthoritativeVelocityParity {
     static void verify(GameTestHelper helper) {
         for (int count : new int[]{2, 8, 20}) compare(helper, count);
@@ -32,8 +32,7 @@ final class AuthoritativeVelocityParity {
             Vec3[] before = snapshot(entities);
             Field storage = storageField();
             Object[] unpublished = entities.stream().map(entity -> stored(storage, entity)).toArray();
-            CollisionFrame.begin(helper.getLevel());
-            try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
+            try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
                 helper.assertValueEqual(batch.size(), count - 1, "authoritative batch candidates");
                 for (int run = 0; run < 7; run++) {
                     for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
@@ -46,7 +45,7 @@ final class AuthoritativeVelocityParity {
                     entities.get(i).setDeltaMovement(before[i]);
                     entities.get(i).needsSync = false;
                 }
-                for (int run = 0; run < 7; run++) batch.applyNativeRun(source, 0, batch.size());
+                for (int run = 0; run < 7; run++) batch.applyPushRun(source, 0, batch.size());
                 // Reflection is deliberately NOT the public velocity contract. It checks that
                 // this fixture truly skipped eager field publication; accessor checks follow.
                 for (int i = 0; i < count; i++) {
@@ -56,14 +55,14 @@ final class AuthoritativeVelocityParity {
                     entities.get(i).setDeltaMovement(Double.NaN, 0, 0);
                     // Read through a separately merged raw field accessor FIRST, before the vanilla getter.
                     Vec3 actual = ((EntityVelocityAccessor) entities.get(i)).eco$rawVelocity();
-                    NativeImpulseParity.exact(helper, actual, expected[i], "unobserved runs body=" + i);
+                    ImpulseParity.exact(helper, actual, expected[i], "unobserved runs body=" + i);
                     helper.assertTrue(entities.get(i).getDeltaMovement() == actual, "same-version snapshot reused");
                     helper.assertTrue(!entities.get(i).needsSync, "reading does not resurrect consumed sync");
                     Vec3 write = new Vec3(.625, -.0, -.125);
                     ((EntityVelocityAccessor) entities.get(i)).eco$rawVelocity(write);
                     helper.assertTrue(entities.get(i).getDeltaMovement() == write, "raw accessor writes same authority");
                     entities.get(i).addDeltaMovement(new Vec3(.125, 0, .25));
-                    NativeImpulseParity.exact(helper, entities.get(i).getDeltaMovement(),
+                    ImpulseParity.exact(helper, entities.get(i).getDeltaMovement(),
                             new Vec3(.75, 0, .125), "Java add reads and writes shared velocity");
                 }
             }

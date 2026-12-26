@@ -5,7 +5,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +22,6 @@ final class OrderedCandidateParity {
                 entity.setPos(x + (shuffled % 5 - 2) * .07, origin.y, z + (shuffled / 5 - 2) * .07);
                 entities.add(entity);
             }
-            CollisionFrame.begin(helper.getLevel());
             for (int phase = 0; phase < 12; phase++) {
                 Entity changed = entities.get(phase % count);
                 Vec3 position = changed.position();
@@ -36,11 +34,10 @@ final class OrderedCandidateParity {
             }
             var added = (LivingEntity) scene.spawn(EntityTypes.ZOMBIE, new Vec3(4, 2, 4));
             added.setPos(entities.getFirst().position());
-            for (LivingEntity source : entities) CollisionContractParity.ordered(helper, source, "same-frame insertion");
+            for (LivingEntity source : entities) CollisionContractParity.ordered(helper, source, "same-tick insertion");
             added.discard();
-            for (LivingEntity source : entities) CollisionContractParity.ordered(helper, source, "same-frame removal");
-            CollisionFrame.begin(helper.getLevel());
-            for (LivingEntity source : entities) CollisionContractParity.ordered(helper, source, "next-frame rebuilt order");
+            for (LivingEntity source : entities) CollisionContractParity.ordered(helper, source, "same-tick removal");
+            for (LivingEntity source : entities) CollisionContractParity.ordered(helper, source, "repeated query after removal");
         }
     }
 }

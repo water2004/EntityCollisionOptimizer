@@ -86,9 +86,9 @@ try {
     try {
         foreach ($name in @('fabric.mod.json',
             'org/edtp/entitycollisionoptimizer/mixin/BodyFieldConsumersMixin.class',
-            'natives/windows-x64/EntityCollisionOptimizer.dll',
-            'natives/linux-x64/libEntityCollisionOptimizer.so',
-            'natives/macos-x64/libEntityCollisionOptimizer.dylib')) {
+            'org/edtp/entitycollisionoptimizer/collision/entity/LevelCollisions.class',
+            'org/edtp/entitycollisionoptimizer/collision/entity/SpatialIndex.class',
+            'org/edtp/entitycollisionoptimizer/collision/blocks/EntityMovementCollision.class')) {
             $writer = [System.IO.StreamWriter]::new($archive.CreateEntry($name).Open())
             try {
                 if ($name -eq 'fabric.mod.json') {

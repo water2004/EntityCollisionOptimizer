@@ -7,9 +7,9 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.MoverType;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -21,7 +21,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -100,7 +99,6 @@ final class ChunkLoadParity {
 
         private void begin(boolean optimized, int chunkX, int chunkZ) {
             reset();
-            CollisionFrame.end(overworld);
             strong = new ChunkPos(chunkX, chunkZ);
             weak = new ChunkPos(chunkX + 1, chunkZ);
             loaded = new ChunkPos(chunkX + 2, chunkZ);
@@ -291,8 +289,6 @@ final class ChunkLoadParity {
             cleanup.clear();
             weakItem = strongItem = boundaryItem = unloadItem = null;
             lamp = idleLamp = null;
-            CollisionFrame.end(overworld);
-            CollisionFrame.end(nether());
         }
     }
 

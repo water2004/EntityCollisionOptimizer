@@ -8,9 +8,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.VanillaMethodDetector;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
-import org.edtp.entitycollisionoptimizer.natives.TestFrameAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -63,7 +61,6 @@ final class CollisionIsolationParity {
         } finally {
             for (LevelQueryGroup group : groups) {
                 for (Entity entity : group.entities()) entity.discard();
-                CollisionFrame.end(group.level());
             }
         }
     }
@@ -73,17 +70,12 @@ final class CollisionIsolationParity {
             int entityCount,
             double coordinate
     ) {
-        // Ending a tick no longer discards persistent members; the fixture teardown and
-        // rebuild the frame explicitly through the test-only injection point.
-        CollisionFrame.end(level);
-        TestFrameAccess.destroy(level);
-        CollisionFrame.begin(level);
         List<Zombie> entities = new ArrayList<>(entityCount);
         Vec3 position = new Vec3(coordinate, 64.0, coordinate);
         for (int index = 0; index < entityCount; index++) {
             Zombie zombie = new WorldlessPushableZombie(level);
             zombie.setPos(position.add(index * 0.03, 0, index * 0.02));
-            CollisionFrame.trackingStarted(level, zombie);
+            CollisionAccess.of(level).addEntity(zombie);
             entities.add(zombie);
         }
         return new LevelQueryGroup(level, List.copyOf(entities));
@@ -95,8 +87,12 @@ final class CollisionIsolationParity {
             for (Zombie source : entities) {
                 Set<Entity> expected = identitySet(new ArrayList<>(entities));
                 expected.remove(source);
-                List<Entity> spatial = group.level().getEntities(
-                        source, source.getBoundingBox(), expected::contains);
+                // These worldless fixtures exist only in ECO's tracking index.
+                List<Entity> spatial = new ArrayList<>();
+                CollisionAccess.of(group.level()).getEntities(source.getBoundingBox(),
+                        net.minecraft.util.AbortableIterationConsumer.forConsumer(entity -> {
+                            if (entity != source && expected.contains(entity)) spatial.add((Entity) entity);
+                        }));
                 Set<Entity> observed = identitySet(spatial);
                 if (spatial.size() != expected.size() || !observed.equals(expected)) {
                     throw new AssertionError(
@@ -106,29 +102,25 @@ final class CollisionIsolationParity {
                 }
 
                 PlayerTeam sourceTeam = source.getTeam();
-                try (var pushable = CollisionFrame.collectPushable(
-                        source,
-                        sourceTeam,
-                        sourceTeam == null
-                                ? Team.CollisionRule.ALWAYS : sourceTeam.getCollisionRule(),
-                        VanillaMethodDetector.usesVanillaDoPush(source)
-                )) {
+                try (var pushable = CollisionAccess.of(source).collectPushable(
+                    source,
+                    sourceTeam, sourceTeam == null ? Team.CollisionRule.ALWAYS : sourceTeam.getCollisionRule())) {
                     int expectedPushable = entities.size() - 1;
-                    if (pushable.pushableCount() != expectedPushable
+                    if (pushable.size() != expectedPushable
                             || pushable.nonPassengerCount() != expectedPushable) {
                         throw new AssertionError(
                                 group.level().dimension().identifier()
-                                        + " pushable counts were " + pushable.pushableCount()
+                                        + " pushable counts were " + pushable.size()
                                         + "/" + pushable.nonPassengerCount()
                         );
                     }
                 }
-                verifyNativeBatch(group, source);
+                verifyIndexBatch(group, source);
             }
         }
     }
 
-    private static void verifyNativeBatch(LevelQueryGroup group, Zombie source) {
+    private static void verifyIndexBatch(LevelQueryGroup group, Zombie source) {
         List<Zombie> entities = group.entities();
         for (Zombie entity : entities) entity.setDeltaMovement(Vec3.ZERO);
         for (Zombie target : entities) if (target != source) target.push(source);
@@ -137,19 +129,19 @@ final class CollisionIsolationParity {
             expected[i] = entities.get(i).getDeltaMovement();
             entities.get(i).setDeltaMovement(Vec3.ZERO);
         }
-        try (var batch = CollisionFrame.collectPushable(source, source.getTeam(),
-                source.getTeam() == null
-                        ? Team.CollisionRule.ALWAYS : source.getTeam().getCollisionRule(), true)) {
+        var capturedTeam = source.getTeam();
+        try (var batch = CollisionAccess.of(source).collectPushable(
+            source, capturedTeam, capturedTeam == null ? Team.CollisionRule.ALWAYS : capturedTeam.getCollisionRule())) {
             for (int i = 0; i < batch.size(); i++) {
-                if (!batch.usesNativePush(i) || !entities.contains(batch.target(i))) {
-                    throw new AssertionError("Concurrent batch contains a foreign or non-native target");
+                if (!batch.usesBatchPush(i) || !entities.contains(batch.target(i))) {
+                    throw new AssertionError("Concurrent batch contains a foreign or non-batchable target");
                 }
             }
-            batch.applyNativeRun(source, 0, batch.size());
+            batch.applyPushRun(source, 0, batch.size());
         }
         for (int i = 0; i < entities.size(); i++) {
             if (entities.get(i).getDeltaMovement().distanceToSqr(expected[i]) > 1.0E-24) {
-                throw new AssertionError("Concurrent native impulse buffer contamination in "
+                throw new AssertionError("Concurrent batched impulse buffer contamination in "
                         + group.level().dimension().identifier());
             }
         }

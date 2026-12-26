@@ -14,25 +14,23 @@ final class BodyFieldConsumerCoverage {
     static void verify() {
         ClassLoader loader = BodyFieldConsumerCoverage.class.getClassLoader();
         List<String> targets = new ArrayList<>();
-        for (String marker : List.of("BodyFieldConsumersMixin", "InterfaceBodyFieldConsumersMixin")) {
-            String resource = "org/edtp/entitycollisionoptimizer/mixin/" + marker + ".class";
-            try (var input = loader.getResourceAsStream(resource)) {
-                if (input == null) throw new AssertionError("Missing consumer inventory " + resource);
-                new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9) {
-                    @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
-                        if (!descriptor.equals("Lorg/spongepowered/asm/mixin/Mixin;")) return null;
-                        return new AnnotationVisitor(Opcodes.ASM9) {
-                            @Override public AnnotationVisitor visitArray(String name) {
-                                if (!name.equals("targets")) return null;
-                                return new AnnotationVisitor(Opcodes.ASM9) {
-                                    @Override public void visit(String unused, Object value) { targets.add((String) value); }
-                                };
-                            }
-                        };
-                    }
-                }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            } catch (java.io.IOException failure) { throw new AssertionError(failure); }
-        }
+        String resource = "org/edtp/entitycollisionoptimizer/mixin/BodyFieldConsumersMixin.class";
+        try (var input = loader.getResourceAsStream(resource)) {
+            if (input == null) throw new AssertionError("Missing consumer inventory " + resource);
+            new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                    if (!descriptor.equals("Lorg/spongepowered/asm/mixin/Mixin;")) return null;
+                    return new AnnotationVisitor(Opcodes.ASM9) {
+                        @Override public AnnotationVisitor visitArray(String name) {
+                            if (!name.equals("targets")) return null;
+                            return new AnnotationVisitor(Opcodes.ASM9) {
+                                @Override public void visit(String unused, Object value) { targets.add((String) value); }
+                            };
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        } catch (java.io.IOException failure) { throw new AssertionError(failure); }
         int loaded = 0, absent = 0;
         for (String target : targets) {
             try { Class.forName(target, false, loader); loaded++; }

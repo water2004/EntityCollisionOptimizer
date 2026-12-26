@@ -7,12 +7,7 @@
 /build/classes/java/main/
 /run/
 /.idea/
-/native/*
-!/native/CMakeLists.txt
-!/native/version-script
-!/native/src/
-!/native/include/
-!/native/README.md
+/native/
 
 # Generated diagnostics belong outside the source tree.
 *.jfr

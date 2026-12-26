@@ -1,7 +1,6 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
@@ -12,7 +11,6 @@ import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.List;
 
@@ -33,7 +31,6 @@ final class CollisionSpecialTransitionParity {
             GameType transitionedMode,
             int scenarioIndex
     ) {
-        ServerLevel level = helper.getLevel();
         double baseZ = 1.0 + scenarioIndex * 3.0;
         Vec3 vanillaAnchor = new Vec3(0.75, 1.0, baseZ);
         Vec3 acceleratedAnchor = new Vec3(8.75, 1.0, baseZ);
@@ -45,7 +42,6 @@ final class CollisionSpecialTransitionParity {
         Zombie vanillaSource = spawnZombie(helper, vanillaAnchor);
         Zombie acceleratedSource = null;
         try {
-            CollisionFrame.end(level);
             VanillaReference.pushEntities(vanillaSource);
             player.setGameMode(transitionedMode);
             helper.assertValueEqual(
@@ -65,8 +61,7 @@ final class CollisionSpecialTransitionParity {
             acceleratedSource = spawnZombie(helper, acceleratedAnchor);
             acceleratedSource.setDeltaMovement(Vec3.ZERO);
 
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
             player.setGameMode(transitionedMode);
             helper.assertValueEqual(
                     player.gameMode(),
@@ -74,7 +69,7 @@ final class CollisionSpecialTransitionParity {
                     initialMode + " -> " + transitionedMode + " accelerated mode transition"
             );
             zeroVelocities(List.of(acceleratedSource, player));
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             String scenario = initialMode + " -> " + transitionedMode;
             assertVectorEqual(
@@ -104,7 +99,6 @@ final class CollisionSpecialTransitionParity {
             if (acceleratedSource != null) {
                 acceleratedSource.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 
@@ -113,7 +107,6 @@ final class CollisionSpecialTransitionParity {
             boolean initiallyEmerging,
             int scenarioIndex
     ) {
-        ServerLevel level = helper.getLevel();
         double baseZ = 1.0 + scenarioIndex * 3.0;
         Vec3 vanillaAnchor = new Vec3(0.75, 1.0, baseZ);
         Vec3 acceleratedAnchor = new Vec3(8.75, 1.0, baseZ);
@@ -135,17 +128,15 @@ final class CollisionSpecialTransitionParity {
             vanillaTarget.setPose(initialPose);
             acceleratedTarget.setPose(initialPose);
 
-            CollisionFrame.end(level);
             VanillaReference.pushEntities(vanillaSource);
             vanillaTarget.setPose(transitionedPose);
             zeroVelocities(List.of(vanillaSource, vanillaTarget));
             VanillaReference.pushEntities(vanillaSource);
 
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
             acceleratedTarget.setPose(transitionedPose);
             zeroVelocities(List.of(acceleratedSource, acceleratedTarget));
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             String scenario = initiallyEmerging
                     ? "warden emerging -> standing"
@@ -165,7 +156,6 @@ final class CollisionSpecialTransitionParity {
             vanillaTarget.discard();
             acceleratedSource.discard();
             acceleratedTarget.discard();
-            CollisionFrame.end(level);
         }
     }
 
@@ -174,7 +164,6 @@ final class CollisionSpecialTransitionParity {
             boolean initiallyMounted,
             int scenarioIndex
     ) {
-        ServerLevel level = helper.getLevel();
         double baseZ = 1.0 + scenarioIndex * 3.0;
         Vec3 vanillaAnchor = new Vec3(0.75, 1.0, baseZ);
         Vec3 acceleratedAnchor = new Vec3(8.75, 1.0, baseZ);
@@ -206,17 +195,15 @@ final class CollisionSpecialTransitionParity {
                 acceleratedPassenger.startRiding(acceleratedTarget, true, true);
             }
 
-            CollisionFrame.end(level);
             VanillaReference.pushEntities(vanillaSource);
             transitionHorsePassenger(vanillaTarget, vanillaPassenger, initiallyMounted);
             zeroVelocities(List.of(vanillaSource, vanillaTarget, vanillaPassenger));
             VanillaReference.pushEntities(vanillaSource);
 
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
             transitionHorsePassenger(acceleratedTarget, acceleratedPassenger, initiallyMounted);
             zeroVelocities(List.of(acceleratedSource, acceleratedTarget, acceleratedPassenger));
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             String scenario = initiallyMounted ? "horse mounted -> unmounted" : "horse unmounted -> mounted";
             assertEntityOutcomeMatches(helper, vanillaSource, acceleratedSource, scenario + " source");
@@ -241,7 +228,6 @@ final class CollisionSpecialTransitionParity {
             acceleratedSource.discard();
             acceleratedTarget.discard();
             acceleratedPassenger.discard();
-            CollisionFrame.end(level);
         }
     }
 
