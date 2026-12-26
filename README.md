@@ -16,16 +16,16 @@ Entity Collision Optimizer (ECO) speeds up entity queries, pushing and movement 
 
 Crowded mob farms and transport systems can spend much of each tick checking which entities touch and how they move. ECO targets that work. Servers limited by AI, pathfinding or chunk generation may see little change.
 
-## Performance with Lithium
+## Performance in crowded spaces
 
-In a Minecraft 26.3 GameTest with **1,500 zombies in a single block**, median tick time was **394.1 ms with Lithium** and **34.5 ms with Lithium + ECO**. The dashed line marks the 50 ms budget for 20 ticks per second.
+In a Minecraft 26.3 GameTest with **1,500 zombies in a single block**, median tick time was **672.4 ms for Vanilla**, **394.1 ms with Lithium** and **34.5 ms with Lithium + ECO**. The dashed line marks the 50 ms budget for 20 ticks per second.
 
-![Median server tick time from 100 to 1,500 zombies. Lithium exceeded 50 MSPT at 700 zombies. Lithium with ECO stayed below 50 MSPT at every measured count.](docs/images/comparison/mspt-vs-entity.png)
+![Median tick time first exceeded 50 MSPT at 500 zombies for Vanilla and 700 for Lithium. Lithium with ECO stayed below 50 MSPT at every measured count.](docs/images/comparison/mspt-vs-entity.png)
 
 <details>
 <summary>Test setup and measurements</summary>
 
-Both runs used Minecraft 26.3, Fabric Loader 0.19.5, Fabric API 0.161.0, Lithium 0.26.2 and Microsoft OpenJDK 25.0.2 on the same machine. The second run added the Java build of ECO from commit `7544e36`.
+All three runs used Minecraft 26.3, Fabric Loader 0.19.5, Fabric API 0.161.0 and Microsoft OpenJDK 25.0.2 on the same machine. The Vanilla baseline loaded only the components needed for GameTest. The other two runs added Lithium 0.26.2, one with the Java build of ECO from commit `7544e36` and one without.
 
 Each run started with 100 zombies in a 1 × 1 enclosure and added 100 at a time up to 1,500. AI and pushing stayed enabled. Cramming damage was disabled to keep the population stable. After 200 warm-up ticks at the first count and 40 at each later count, we measured 80 server ticks per point. Shading shows the 25th to 75th percentiles.
 
