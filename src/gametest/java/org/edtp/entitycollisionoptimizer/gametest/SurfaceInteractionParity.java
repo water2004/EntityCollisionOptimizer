@@ -4,12 +4,10 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +46,6 @@ final class SurfaceInteractionParity {
             entity.setDeltaMovement(new Vec3(0.24, falling ? -0.45 : 0, 0.06));
             List<InteractionScene.State> states = new ArrayList<>();
             for (int i = 0; i < 16; i++) {
-                CollisionFrame.begin(helper.getLevel());
                 InteractionScene.prepareTick(entity);
                 Vec3 before = entity.position();
                 if (entity instanceof LivingEntity living) {
@@ -59,7 +56,6 @@ final class SurfaceInteractionParity {
                     entity.tick();
                 }
                 states.add(InteractionScene.State.of(entity));
-                CollisionFrame.end(helper.getLevel());
             }
             return states;
         }

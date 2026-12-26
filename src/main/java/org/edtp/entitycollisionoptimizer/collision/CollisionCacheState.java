@@ -1,9 +1,8 @@
 package org.edtp.entitycollisionoptimizer.collision;
 
-/**
- * Per-entity revision used to invalidate collision predicate snapshots while a
- * server collision frame is active.
- */
+import org.edtp.entitycollisionoptimizer.collision.entity.IndexedEntity;
+
+/** Entity-local invalidation and the current level index entry. */
 public interface CollisionCacheState {
     int PUSHABLE = 1;
     int VEHICLE = 2;
@@ -11,17 +10,12 @@ public interface CollisionCacheState {
     int SLEEPING = 8;
     int NO_PHYSICS = 16;
 
-    long entityCollisionOptimizer$collisionRevision();
+    long eco$collisionRevision();
 
-    /** Published index membership; construction callbacks must not acquire a level's index lock. */
-    boolean entityCollisionOptimizer$isIndexed();
+    /** Null until the entity enters an accessible section. */
+    IndexedEntity eco$indexEntry();
 
-    void entityCollisionOptimizer$setIndexed(boolean indexed);
+    void eco$setIndexEntry(IndexedEntity entry);
 
-    void entityCollisionOptimizer$invalidateCollisionCache();
-
-    boolean entityCollisionOptimizer$isPushableCached();
-
-    /** Live revision-checked vanilla flags, shared by selection and ordinary push execution. */
-    int entityCollisionOptimizer$pushState();
+    void eco$invalidateCollisionCache();
 }

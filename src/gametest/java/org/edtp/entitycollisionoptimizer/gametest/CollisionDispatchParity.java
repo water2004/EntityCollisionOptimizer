@@ -2,7 +2,6 @@ package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -15,7 +14,6 @@ import net.minecraft.world.entity.monster.creaking.Creaking;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.List;
 
@@ -129,7 +127,6 @@ final class CollisionDispatchParity {
             PairSetup setup,
             boolean forceGolemRollFailure
     ) {
-        ServerLevel level = helper.getLevel();
         int column = scenarioIndex % 5;
         int row = scenarioIndex / 5;
         double baseX = 0.5 + column * 6.0;
@@ -152,14 +149,12 @@ final class CollisionDispatchParity {
             acceleratedSource.getRandom().setSeed(randomSeed);
             zeroVelocities(List.of(vanillaSource, vanillaTarget, acceleratedSource, acceleratedTarget));
 
-            CollisionFrame.end(level);
             if (VanillaReference.overridesPushEntities(vanillaSource)) {
                 VanillaEntityQueries.run(() -> VanillaReference.dispatchPushEntities(vanillaSource));
             } else {
                 VanillaReference.pushEntities(vanillaSource);
             }
 
-            CollisionFrame.begin(level);
             VanillaReference.dispatchPushEntities(acceleratedSource);
 
             assertEntityOutcomeMatches(helper, vanillaSource, acceleratedSource, "source: " + scenario);
@@ -190,7 +185,6 @@ final class CollisionDispatchParity {
             vanillaTarget.discard();
             acceleratedSource.discard();
             acceleratedTarget.discard();
-            CollisionFrame.end(level);
         }
     }
 

@@ -1,166 +1,174 @@
 package org.edtp.entitycollisionoptimizer.collision.blocks;
 
-import java.util.ArrayDeque;
-import java.util.Arrays;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 
-/** Ordered palette-mask cursor. Shapes are resolved live by the caller, never cached here. */
-public final class BlockMaskScan implements AutoCloseable {
-    private static final ThreadLocal<ArrayDeque<Storage>> POOL = ThreadLocal.withInitial(ArrayDeque::new);
-    private final Storage storage;
-    private boolean closed;
+import java.util.ArrayDeque;
+import java.util.Arrays;
 
-    public BlockMaskScan(Level level, AABB box) {
-        Storage available = POOL.get().pollFirst();
-        storage = available == null ? new Storage() : available;
-        try {
-            storage.prepare(level, box);
-        } catch (RuntimeException failure) {
-            close();
-            throw failure;
+/** One cursor per active scan. Shape callbacks may start another scan on the same thread. */
+final class BlockMaskScan implements AutoCloseable {
+    private static final ThreadLocal<ArrayDeque<BlockMaskScan>> POOL = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private CollisionRows[] rows = new CollisionRows[0];
+    private LevelChunkSection[] sections = new LevelChunkSection[0];
+    private int sectionCount, sectionWidth, sectionHeight;
+    private int minX, minY, minZ, maxX, maxY, maxZ;
+    private long[] xMasks = new long[0];
+    private int nextColumn;
+    private int rowStartX, rowIndex, planeShift;
+    private long remainingMask;
+    private CollisionRows sectionRows;
+    // Current candidate in world coordinates.
+    LevelChunkSection section;
+    int x, y, z;
+
+    private BlockMaskScan() {}
+
+    static BlockMaskScan acquire() {
+        BlockMaskScan cursor = POOL.get().pollFirst();
+        return cursor != null ? cursor : new BlockMaskScan();
+    }
+
+    BlockState blockState() {
+        return section.getBlockState(x & 15, y & 15, z & 15);
+    }
+
+    private int sectionIndex(int sectionX, int sectionY, int sectionZ) {
+        int layer = (sectionZ - (minZ >> 4)) * sectionHeight + sectionY - (minY >> 4);
+        return layer * sectionWidth + sectionX - (minX >> 4);
+    }
+
+    private void ensureCapacity(int count) {
+        if (count <= sections.length) return;
+        int capacity = Math.max(count, sections.length + (sections.length >> 1) + 8);
+        rows = new CollisionRows[capacity];
+        sections = new LevelChunkSection[capacity];
+    }
+
+    private void prepareColumns() {
+        if (xMasks.length < sectionWidth) xMasks = new long[sectionWidth];
+        for (int column = 0; column < sectionWidth; column++) {
+            int left = column == 0 ? minX & 15 : 0;
+            int right = column == sectionWidth - 1 ? maxX & 15 : 15;
+            int range = (0xffff << left) & (0xffff >>> (15 - right));
+            int boundary = (column == 0 ? 1 << left : 0) | (column == sectionWidth - 1 ? 1 << right : 0);
+            // X boundaries use the next 16-bit plane. The unused fourth plane excludes corners.
+            xMasks[column] = (range & ~boundary) | ((long) boundary << 16);
         }
     }
 
-    public boolean next() {
-        if (closed) throw new IllegalStateException("Closed block mask scan");
-        return storage.next();
+    void prepare(Level level, AABB box) {
+        minX = Mth.floor(box.minX - 1e-7) - 1;
+        minY = Mth.floor(box.minY - 1e-7) - 1;
+        minZ = Mth.floor(box.minZ - 1e-7) - 1;
+        maxX = Mth.floor(box.maxX + 1e-7) + 1;
+        maxY = Mth.floor(box.maxY + 1e-7) + 1;
+        maxZ = Mth.floor(box.maxZ + 1e-7) + 1;
+        sectionWidth = (maxX >> 4) - (minX >> 4) + 1;
+        sectionHeight = (maxY >> 4) - (minY >> 4) + 1;
+        nextColumn = 0;
+        y = minY;
+        z = minZ;
+        remainingMask = 0;
+        int sectionDepth = (maxZ >> 4) - (minZ >> 4) + 1;
+        int count = Math.multiplyExact(Math.multiplyExact(sectionWidth, sectionHeight), sectionDepth);
+        ensureCapacity(count);
+        prepareColumns();
+        sectionCount = count;
+        // Resolve all chunks before the first shape callback. Row masks remain live during traversal.
+        for (int sectionZ = minZ >> 4; sectionZ <= maxZ >> 4; sectionZ++) {
+            for (int sectionX = minX >> 4; sectionX <= maxX >> 4; sectionX++) {
+                ChunkAccess chunk = (ChunkAccess) level.getChunkForCollisions(sectionX, sectionZ);
+                if (chunk == null) continue;
+                for (int sectionY = minY >> 4; sectionY <= maxY >> 4; sectionY++) {
+                    int chunkIndex = chunk.getSectionIndex(sectionY << 4);
+                    if (chunkIndex < 0 || chunkIndex >= chunk.getSections().length) continue;
+                    LevelChunkSection section = chunk.getSections()[chunkIndex];
+                    if (section == null) continue;
+                    int index = sectionIndex(sectionX, sectionY, sectionZ);
+                    sections[index] = section;
+                    rows[index] = ((CollisionBlockMask) section.getStates()).eco$collisionRows(
+                        Math.max(minY, sectionY << 4) & 15, Math.min(maxY, (sectionY << 4) + 15) & 15,
+                        Math.max(minZ, sectionZ << 4) & 15, Math.min(maxZ, (sectionZ << 4) + 15) & 15);
+                }
+            }
+        }
     }
 
-    public int x() { return storage.x; }
-    public int y() { return storage.y; }
-    public int z() { return storage.z; }
-    public LevelChunkSection section() { return storage.section; }
-
-    @Override public void close() {
-        if (closed) throw new IllegalStateException("Block mask scan closed twice");
-        closed = true;
-        storage.clear();
-        POOL.get().addFirst(storage);
+    private boolean select(long matches) {
+        int bits = (int) matches | (int) (matches >>> 16);
+        int bit = Integer.numberOfTrailingZeros(bits & 0xffff);
+        x = rowStartX + bit;
+        // Keep all later positions eligible, even if they were empty before the callback.
+        long visited = (1L << (bit + 1)) - 1;
+        remainingMask &= ~(visited | (visited << 16));
+        return true;
     }
 
-    // Progress belongs to the reentrant scratch lease too, keeping each query wrapper small.
-    private static final class Storage {
-        CollisionRows[] rows = new CollisionRows[0];
-        LevelChunkSection[] sections = new LevelChunkSection[0];
-        int minX, minY, minZ, maxX, maxY, maxZ, width, height;
-        int sectionCount;
-        int cursorX, cursorY, cursorZ;
-        int baseX, rowIndex, edgesYZ, boundaryMask, remainingMask;
-        CollisionRows sectionRows;
-        LevelChunkSection section;
-        int x, y, z;
-
-        void capacity(int count) {
-            if (count <= sections.length) return;
-            int capacity = Math.max(count, sections.length + (sections.length >> 1) + 8);
-            rows = new CollisionRows[capacity];
-            sections = new LevelChunkSection[capacity];
+    boolean next() {
+        if (remainingMask != 0) {
+            long matches = (sectionRows.masks(rowIndex) >>> planeShift) & remainingMask;
+            if (matches != 0) return select(matches);
         }
+        return findNextRow();
+    }
 
-        void prepare(Level level, AABB box) {
-            minX = Mth.floor(box.minX - 1e-7) - 1;
-            minY = Mth.floor(box.minY - 1e-7) - 1;
-            minZ = Mth.floor(box.minZ - 1e-7) - 1;
-            maxX = Mth.floor(box.maxX + 1e-7) + 1;
-            maxY = Mth.floor(box.maxY + 1e-7) + 1;
-            maxZ = Mth.floor(box.maxZ + 1e-7) + 1;
-            width = (maxX >> 4) - (minX >> 4) + 1;
-            height = (maxY >> 4) - (minY >> 4) + 1;
-            cursorX = minX;
-            cursorY = minY;
-            cursorZ = minZ;
-            remainingMask = 0;
-            int count = Math.multiplyExact(Math.multiplyExact(width, height), (maxZ >> 4) - (minZ >> 4) + 1);
-            capacity(count);
-            sectionCount = count;
-            // Keep chunk acquisition and palette preparation before shape callbacks, as before.
-            for (int sectionZ = minZ >> 4; sectionZ <= maxZ >> 4; sectionZ++) {
-                for (int sectionX = minX >> 4; sectionX <= maxX >> 4; sectionX++) {
-                    ChunkAccess chunk = (ChunkAccess) level.getChunkForCollisions(sectionX, sectionZ);
-                    for (int sectionY = minY >> 4; sectionY <= maxY >> 4; sectionY++) {
-                        int index = ((sectionZ - (minZ >> 4)) * height + sectionY - (minY >> 4)) * width
-                                + sectionX - (minX >> 4);
-                        LevelChunkSection section = null;
-                        if (chunk != null) {
-                            int sectionIndex = chunk.getSectionIndex(sectionY << 4);
-                            if (sectionIndex >= 0 && sectionIndex < chunk.getSections().length) {
-                                section = chunk.getSections()[sectionIndex];
-                            }
-                        }
-                        sections[index] = section;
-                        rows[index] = section == null ? null
-                                : ((CollisionBlockMask) section.getStates()).entityCollisionOptimizer$collisionRows(
-                                        Math.max(minY, sectionY << 4) & 15, Math.min(maxY, (sectionY << 4) + 15) & 15,
-                                        Math.max(minZ, sectionZ << 4) & 15, Math.min(maxZ, (sectionZ << 4) + 15) & 15);
-                    }
+    private boolean findNextRow() {
+        int column = nextColumn;
+        int startY = y;
+        if (column == sectionWidth) {
+            column = 0;
+            startY++;
+        }
+        for (int scanZ = z; scanZ <= maxZ; scanZ++) {
+            int layer = ((scanZ >> 4) - (minZ >> 4)) * sectionHeight;
+            int zEdge = scanZ == minZ || scanZ == maxZ ? 1 : 0;
+            for (int scanY = startY; scanY <= maxY; scanY++) {
+                int first = (layer + (scanY >> 4) - (minY >> 4)) * sectionWidth;
+                int row = (scanY & 15) << 4 | (scanZ & 15);
+                int shift = 16 * (zEdge + (scanY == minY || scanY == maxY ? 1 : 0));
+                for (; column < sectionWidth; column++) {
+                    int index = first + column;
+                    CollisionRows source = rows[index];
+                    if (source == null) continue;
+                    long mask = xMasks[column];
+                    long matches = (source.masks(row) >>> shift) & mask;
+                    if (matches == 0) continue;
+
+                    // Publish progress only when handing a candidate to the caller.
+                    section = sections[index];
+                    sectionRows = source;
+                    rowIndex = row;
+                    planeShift = shift;
+                    nextColumn = column + 1;
+                    rowStartX = (minX & ~15) + (column << 4);
+                    remainingMask = mask;
+                    y = scanY;
+                    z = scanZ;
+                    return select(matches);
                 }
+                column = 0;
             }
+            startY = minY;
         }
+        remainingMask = 0;
+        z = maxZ + 1;
+        return false;
+    }
 
-        boolean next() {
-            while (true) {
-                if (remainingMask != 0) {
-                    // Re-read live masks after each caller callback, including changes in this row.
-                    long masks = sectionRows.masks(rowIndex);
-                    int selected = (int) (masks >>> (edgesYZ * 16)) & 0xffff;
-                    if (boundaryMask != 0) {
-                        int outer = edgesYZ == 2 ? 0 : (int) (masks >>> ((edgesYZ + 1) * 16)) & 0xffff;
-                        selected = (selected & ~boundaryMask) | (outer & boundaryMask);
-                    }
-                    selected &= remainingMask;
-                    if (selected != 0) {
-                        int bit = Integer.numberOfTrailingZeros(selected);
-                        remainingMask &= -1 << (bit + 1);
-                        x = baseX + bit;
-                        y = cursorY;
-                        z = cursorZ;
-                        return true;
-                    }
-                    remainingMask = 0;
-                }
-                if (!nextRow()) return false;
-            }
-        }
-
-        private boolean nextRow() {
-            while (cursorZ <= maxZ) {
-                if (cursorX > maxX) {
-                    cursorX = minX;
-                    if (++cursorY > maxY) {
-                        cursorY = minY;
-                        cursorZ++;
-                    }
-                    continue;
-                }
-                baseX = cursorX & ~15;
-                int index = (((cursorZ >> 4) - (minZ >> 4)) * height
-                        + (cursorY >> 4) - (minY >> 4)) * width + (cursorX >> 4) - (minX >> 4);
-                int end = Math.min(maxX, baseX + 15);
-                sectionRows = rows[index];
-                section = sections[index];
-                cursorX = end + 1;
-                if (sectionRows == null) continue;
-                edgesYZ = (cursorY == minY || cursorY == maxY ? 1 : 0)
-                        + (cursorZ == minZ || cursorZ == maxZ ? 1 : 0);
-                rowIndex = (cursorY & 15) << 4 | (cursorZ & 15);
-                boundaryMask = (baseX == (minX & ~15) ? 1 << (minX & 15) : 0)
-                        | (baseX == (maxX & ~15) ? 1 << (maxX & 15) : 0);
-                remainingMask = (0xffff << (Math.max(minX, baseX) & 15)) & (0xffff >>> (15 - (end & 15)));
-                return true;
-            }
-            return false;
-        }
-
-        void clear() {
-            Arrays.fill(sections, 0, sectionCount, null);
-            Arrays.fill(rows, 0, sectionCount, null);
-            sectionCount = 0;
-            sectionRows = null;
-            section = null;
-        }
+    @Override
+    public void close() {
+        // The next scan skips absent chunks and assumes their slots are empty.
+        Arrays.fill(sections, 0, sectionCount, null);
+        Arrays.fill(rows, 0, sectionCount, null);
+        sectionCount = 0;
+        sectionRows = null;
+        section = null;
+        POOL.get().addFirst(this);
     }
 }

@@ -7,5 +7,5 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(Zombie.class)
 public interface ZombieTestInvoker {
     @Invoker("startUnderWaterConversion")
-    void entityCollisionOptimizer$startUnderWaterConversion(int ticks);
+    void eco$startUnderWaterConversion(int ticks);
 }

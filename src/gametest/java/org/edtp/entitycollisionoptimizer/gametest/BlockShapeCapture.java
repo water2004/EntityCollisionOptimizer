@@ -4,7 +4,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import org.edtp.entitycollisionoptimizer.collision.blocks.OrderedBlockColliders;
+import org.edtp.entitycollisionoptimizer.collision.blocks.BlockCollisionQuery;
 import org.edtp.entitycollisionoptimizer.collision.blocks.MovementColliders;
 
 import java.util.ArrayList;
@@ -25,7 +25,7 @@ public final class BlockShapeCapture {
         List<VoxelShape> previous = CAPTURE.get();
         CAPTURE.set(shapes);
         try {
-            OrderedBlockColliders.collect(level, context, null, box, List.of(), new MovementColliders());
+            BlockCollisionQuery.collect(level, context, null, box, List.of(), new MovementColliders());
             return shapes;
         } finally {
             if (previous == null) CAPTURE.remove();

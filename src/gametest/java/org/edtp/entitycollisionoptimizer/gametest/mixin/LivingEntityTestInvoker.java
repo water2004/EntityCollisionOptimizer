@@ -7,6 +7,6 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(LivingEntity.class)
 public interface LivingEntityTestInvoker {
-    @Invoker("pushEntities") void entityCollisionOptimizer$invokePushEntities();
-    @Invoker("doPush") void entityCollisionOptimizer$invokeDoPush(Entity entity);
+    @Invoker("pushEntities") void eco$invokePushEntities();
+    @Invoker("doPush") void eco$invokeDoPush(Entity entity);
 }

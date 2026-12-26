@@ -13,7 +13,6 @@ import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -206,7 +205,6 @@ final class TntCannonParity {
         var rest = new ArrayList<InteractionScene.State>();
         var level = scene.helper.getLevel();
         for (int step = 0; step < STEPS; step++) {
-            CollisionFrame.begin(level);
             level.getRandom().setSeed(SEED + step);
             scene.seed(SEED + (long) step * 17);
             for (Entity entity : others) {
@@ -221,7 +219,6 @@ final class TntCannonParity {
                 payload.tick();
             }
             tnt.add(InteractionScene.State.of(payload));
-            CollisionFrame.end(level);
         }
         return new Shot(tnt, rest);
     }

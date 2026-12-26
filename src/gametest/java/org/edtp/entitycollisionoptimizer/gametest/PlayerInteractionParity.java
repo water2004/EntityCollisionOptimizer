@@ -17,7 +17,6 @@ import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.AttackStrengthAccessor;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,14 +57,13 @@ final class PlayerInteractionParity {
             sword.enchant(helper.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.KNOCKBACK), 2);
             player.setItemInHand(InteractionHand.MAIN_HAND, sword);
             ((AttackStrengthAccessor) player).eco$attackStrength(100);
-            CollisionFrame.begin(helper.getLevel());
             player.attack(target);
             helper.assertTrue(target.getHealth() < 200, "attack fixture must enter damage path: kind=" + kind + " sprinting=" + sprinting);
             List<InteractionScene.State> states = new ArrayList<>();
             states.add(InteractionScene.State.of(player)); states.add(InteractionScene.State.of(target));
             for (int step = 0; step < 12; step++) {
                 for (var entity : List.of(player, target)) {
-                    ((LivingEntityTestInvoker) entity).entityCollisionOptimizer$invokePushEntities();
+                    ((LivingEntityTestInvoker) entity).eco$invokePushEntities();
                     Vec3 before = entity.position();
                     entity.move(entity == player ? MoverType.PLAYER : MoverType.SELF, entity.getDeltaMovement());
                     entity.applyEffectsFromBlocks(before, entity.position());
@@ -84,8 +82,7 @@ final class PlayerInteractionParity {
             player.getInventory().clearContent();
             var item = (ItemEntity) scene.spawn(EntityType.ITEM, new Vec3(4.6, 1, 4.5));
             item.setNoPickUpDelay();
-            CollisionFrame.begin(helper.getLevel());
-            ((LivingEntityTestInvoker) player).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) player).eco$invokePushEntities();
             item.playerTouch(player);
             int diamonds = player.getInventory().countItem(Items.DIAMOND);
             helper.assertValueEqual(diamonds, 7, "all dropped diamonds must be collected");

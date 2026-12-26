@@ -1,8 +1,5 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -15,7 +12,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 /** Real dimension transfers; the disabled-backend run supplies all trajectory oracles. */
 final class DimensionMomentumParity {
@@ -85,8 +85,6 @@ final class DimensionMomentumParity {
                     }
                 } finally {
                     owned.forEach(Entity::discard);
-                    CollisionFrame.end(overworld);
-                    CollisionFrame.end(nether);
                 }
             }
         }

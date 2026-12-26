@@ -68,7 +68,7 @@ public final class MovementShortCircuitChecks {
         Vec3 actual;
         try { actual = EntityMovementCollision.collide(entity, requested); }
         finally { observed = null; }
-        NativeImpulseParity.exact(helper, actual, expected, "support short-circuit " + label);
+        ImpulseParity.exact(helper, actual, expected, "support short-circuit " + label);
         helper.assertValueEqual(queries, expectedQueries, "hard query count " + label);
     }
 }

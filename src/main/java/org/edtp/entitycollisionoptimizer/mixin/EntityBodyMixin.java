@@ -3,78 +3,107 @@ package org.edtp.entitycollisionoptimizer.mixin;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.collision.CollisionBodyAccess;
-import org.edtp.entitycollisionoptimizer.natives.CollisionStateTable;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionStateTable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
-/** Native pushing owns bound velocity and sync state; position remains a vanilla field. */
+/** Only bound velocities have deferred writes. Position and sync stay on the entity. */
 @Mixin(Entity.class)
 public abstract class EntityBodyMixin implements CollisionBodyAccess {
     @Shadow private Vec3 position;
     @Shadow private Vec3 deltaMovement;
-    @Shadow public boolean needsSync;
     @Shadow public boolean noPhysics;
-    @Unique private CollisionStateTable eco$bodyTable;
-    @Unique private int eco$bodySlot;
+    @Unique private volatile CollisionStateTable.Binding eco$bodyBinding;
 
     @Override public final Vec3 eco$readVelocity() {
-        return eco$bodyTable == null ? deltaMovement : eco$bodyTable.velocity(eco$bodySlot);
+        if (eco$bodyBinding == null) return deltaMovement;
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            var binding = eco$bodyBinding;
+            return binding == null ? deltaMovement : binding.table().velocity(binding.slot());
+        }
     }
 
     @Override public final void eco$writeVelocity(Vec3 value) {
-        // This replaces the field store, not setDeltaMovement: vanilla's finite guard stays in place.
-        if (eco$bodyTable == null) deltaMovement = value;
-        else eco$bodyTable.velocity(eco$bodySlot, value);
-    }
-
-    @Override public final boolean eco$readNeedsSync() {
-        return eco$bodyTable == null ? needsSync : eco$bodyTable.needsSync(eco$bodySlot);
-    }
-
-    @Override public final void eco$writeNeedsSync(boolean value) {
-        if (eco$bodyTable == null) needsSync = value;
-        else eco$bodyTable.needsSync(eco$bodySlot, value);
+        // Hook the field store so vanilla still checks for finite velocity.
+        if (eco$bodyBinding == null) {
+            synchronized (this) {
+                if (eco$bodyBinding == null) {
+                    deltaMovement = value;
+                    return;
+                }
+            }
+        }
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            var binding = eco$bodyBinding;
+            if (binding == null) deltaMovement = value;
+            else binding.table().velocity(binding.slot(), value);
+        }
     }
 
     @Override public final void eco$writeNoPhysics(boolean value) {
-        noPhysics = value;
-        eco$invalidatePushState();
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            var binding = eco$bodyBinding;
+            noPhysics = value;
+            if (binding != null) binding.table().invalidatePushState(binding.slot());
+        }
     }
 
     @Override public final void eco$writePosition(Vec3 value) {
         // Publish at the original field store, before section/world callbacks, never during a query.
-        position = value;
-        if (eco$bodyTable != null) eco$bodyTable.position(eco$bodySlot, value);
+        if (eco$bodyBinding == null) {
+            synchronized (this) {
+                if (eco$bodyBinding == null) {
+                    position = value;
+                    return;
+                }
+            }
+        }
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            var binding = eco$bodyBinding;
+            position = value;
+            if (binding != null) binding.table().position(binding.slot(), value);
+        }
     }
 
     @Override public final void eco$invalidatePushState() {
-        if (eco$bodyTable != null) eco$bodyTable.invalidatePushState(eco$bodySlot);
+        if (eco$bodyBinding == null) return;
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            var binding = eco$bodyBinding;
+            if (binding != null) binding.table().invalidatePushState(binding.slot());
+        }
     }
 
     @Override public final int eco$boundBodySlot(CollisionStateTable table) {
-        return eco$bodyTable == table ? eco$bodySlot : -1;
+        CollisionStateTable.Binding binding = eco$bodyBinding;
+        return binding != null && binding.table() == table ? binding.slot() : -1;
     }
 
     @Override public final void eco$bindBody(CollisionStateTable table, int slot) {
-        if (eco$bodyTable != table || eco$bodySlot != slot) {
-            // Also handles moving an entity between tables: read the former owner before rebinding.
-            table.velocity(slot, eco$readVelocity());
-            table.needsSync(slot, eco$readNeedsSync());
-            table.position(slot, position);
-            if (eco$bodyTable != null) eco$bodyTable.transferBodyOut(eco$bodySlot);
-            eco$bodyTable = table;
-            eco$bodySlot = slot;
-            table.bind(slot);
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            // Raw writers take only the entity monitor, and release it before
+            // entering body access. First attachment cannot lose their stores.
+            synchronized (this) {
+                var previous = eco$bodyBinding;
+                if (previous != null && previous.table() == table && previous.slot() == slot) return;
+                // Copy velocity from the old owner before transferring the binding.
+                table.velocity(slot, eco$readVelocity());
+                table.position(slot, position);
+                if (previous != null) previous.table().transferBodyOut(previous.slot());
+                table.bind(slot);
+                eco$bodyBinding = new CollisionStateTable.Binding(table, slot);
+            }
         }
     }
 
     @Override public final void eco$detachBody(CollisionStateTable table, int slot) {
-        if (eco$bodyTable == table && eco$bodySlot == slot) {
-            deltaMovement = table.velocity(slot);
-            needsSync = table.needsSync(slot);
-            table.unbind(slot);
-            eco$bodyTable = null;
+        synchronized (CollisionStateTable.ACCESS_LOCK) {
+            var binding = eco$bodyBinding;
+            if (binding != null && binding.table() == table && binding.slot() == slot) {
+                deltaMovement = table.velocity(slot);
+                table.unbind(slot);
+                eco$bodyBinding = null;
+            }
         }
     }
 }

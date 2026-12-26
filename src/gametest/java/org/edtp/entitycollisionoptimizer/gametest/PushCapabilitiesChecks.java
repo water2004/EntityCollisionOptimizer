@@ -6,7 +6,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.collision.VanillaMethodDetector;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionBehavior;
 
 /** Explicit fixture expectations: each override changes only its corresponding capability. */
 final class PushCapabilitiesChecks {
@@ -16,26 +16,22 @@ final class PushCapabilitiesChecks {
         expect(helper, ordinary, true, true);
         expect(helper, new EntityPushOverride(level), false, true);
         expect(helper, new InheritedPushOverride(level), false, true);
-        expect(helper, new VectorPushOverride(level), true, false);
-        expect(helper, new VelocityGetterOverride(level), true, false);
-        expect(helper, new VelocitySetterOverride(level), true, false);
-        Zombie customDoPush = new DoPushOverride(level);
-        expect(helper, customDoPush, true, true);
-        helper.assertTrue(!VanillaMethodDetector.usesVanillaDoPush(customDoPush), "custom doPush stays separate");
-        helper.assertTrue(VanillaMethodDetector.usesVanillaDoPush(ordinary), "inherited vanilla doPush");
+        expect(helper, new VectorPushOverride(level), false, false);
+        expect(helper, new VelocityGetterOverride(level), false, false);
+        expect(helper, new VelocitySetterOverride(level), false, false);
+        expect(helper, new DoPushOverride(level), true, false);
 
-        var capabilities = VanillaMethodDetector.pushCapabilities(ordinary);
+        var capabilities = CollisionBehavior.of(ordinary);
         ordinary.setHealth(1);
         ordinary.noPhysics = true;
-        helper.assertTrue(capabilities == VanillaMethodDetector.pushCapabilities(ordinary), "state does not recreate capabilities");
-        helper.assertTrue(capabilities == VanillaMethodDetector.pushCapabilities(new Zombie(EntityType.ZOMBIE, level)),
+        helper.assertTrue(capabilities == CollisionBehavior.of(ordinary), "state does not recreate capabilities");
+        helper.assertTrue(capabilities == CollisionBehavior.of(new Zombie(EntityType.ZOMBIE, level)),
                 "capabilities are shared by class, not allocated per entity");
     }
 
-    private static void expect(GameTestHelper helper, Entity entity, boolean vanillaPush, boolean deferredWrites) {
-        var capabilities = VanillaMethodDetector.pushCapabilities(entity);
-        helper.assertTrue(capabilities.vanillaEntityPush() == vanillaPush
-                && capabilities.deferredVelocityWrites() == deferredWrites,
+    private static void expect(GameTestHelper helper, Entity entity, boolean target, boolean source) {
+        var capabilities = CollisionBehavior.of(entity);
+        helper.assertTrue(capabilities.batchPushTarget() == target && capabilities.batchPushSource() == source,
                 "push capabilities for " + entity.getClass().getSimpleName());
     }
 

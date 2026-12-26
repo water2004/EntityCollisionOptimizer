@@ -8,8 +8,8 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityBodyTestAccess;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,14 +33,13 @@ final class PositionWriteParity {
                         entities.get(i).setDeltaMovement(new Vec3(i * .03125, -0.0, i * -.015625));
                         ((EntityBodyTestAccess) entities.get(i)).eco$rawNeedsSync((i & 1) == 0);
                     }
-                    CollisionFrame.begin(helper.getLevel());
                     LivingEntity source = entities.get(phase % count);
-                    try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
+                    try (var batch = CollisionAccess.of(source).collectPushable(
+                        source, null, Team.CollisionRule.ALWAYS)) {
                         helper.assertValueEqual(batch.size(), count - 1, "late movement candidate count");
                         for (int i = 0; i < count; i++) mutate(entities.get(i), phase, i);
                         if (phase >= 6) {
-                            // Reentrant frame rebuilding must not poll/repair an outer batch's positions.
-                            CollisionFrame.begin(helper.getLevel());
+                            // A nested query must leave the outer batch's live positions intact.
                             CollisionContractParity.ordered(helper, source, "nested query after late movement");
                         }
                         List<State> before = snapshot(entities);
@@ -48,12 +47,12 @@ final class PositionWriteParity {
                         List<State> expected = snapshot(entities);
                         restore(entities, before);
                         int split = batch.size() / 2;
-                        batch.applyNativeRun(source, 0, split);
-                        batch.applyNativeRun(source, split, batch.size());
+                        batch.applyPushRun(source, 0, split);
+                        batch.applyPushRun(source, split, batch.size());
                         List<State> actual = snapshot(entities);
                         for (int i = 0; i < count; i++) {
                             String label = "n=" + count + " phase=" + phase + " entity=" + i;
-                            NativeImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity, "late position " + label);
+                            ImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity, "late position " + label);
                             helper.assertValueEqual(actual.get(i).sync, expected.get(i).sync, "late position sync " + label);
                         }
                     }

@@ -15,9 +15,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.VanillaMethodDetector;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
-import org.edtp.entitycollisionoptimizer.natives.PushBatch;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushBatch;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,7 +48,6 @@ final class CollisionPredicateParity {
         scoreboard.addPlayerToTeam(other.getScoreboardName(), otherTeam);
 
         try {
-            CollisionFrame.begin(level);
             assertPredicateMatches(helper, source, allied, "allied/always");
             assertPredicateMatches(helper, source, other, "other/always");
             assertPredicateMatches(helper, source, unpushable, "unpushable");
@@ -72,7 +70,6 @@ final class CollisionPredicateParity {
             otherTeam.setCollisionRule(Team.CollisionRule.PUSH_OTHER_TEAMS);
             assertPredicateMatches(helper, source, other, "target/push-other/other");
         } finally {
-            CollisionFrame.end(level);
             scoreboard.removePlayerTeam(sourceTeam);
             scoreboard.removePlayerTeam(otherTeam);
             source.discard();
@@ -94,15 +91,14 @@ final class CollisionPredicateParity {
         List<Entity> observed = new ArrayList<>(List.of(overlapping, touching, tinyOverlap, vertical));
 
         try {
-            CollisionFrame.begin(level);
             assertSpatialQueryMatches(helper, source, observed, "initial/boundaries");
 
             touching.setPos(source.position().add(0.1, 0.0, 0.0));
-            assertSpatialQueryMatches(helper, source, observed, "moved after frame start");
+            assertSpatialQueryMatches(helper, source, observed, "moved after the first query");
 
-            Zombie addedAfterFrameStart = spawnZombie(helper, anchor.add(0.0, 0.0, 0.2));
-            observed.add(addedAfterFrameStart);
-            assertSpatialQueryMatches(helper, source, observed, "added after frame start");
+            Zombie addedAfterQuery = spawnZombie(helper, anchor.add(0.0, 0.0, 0.2));
+            observed.add(addedAfterQuery);
+            assertSpatialQueryMatches(helper, source, observed, "added after the first query");
 
             Zombie largeBounds = spawnZombie(helper, anchor.add(5.0, 0.0, 5.0));
             AABB sourceBox = source.getBoundingBox();
@@ -121,7 +117,6 @@ final class CollisionPredicateParity {
             for (Entity entity : observed) {
                 entity.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 
@@ -162,13 +157,8 @@ final class CollisionPredicateParity {
         PlayerTeam sourceTeam = source.getTeam();
         boolean accelerated = false;
         LivingEntity livingSource = (LivingEntity) source;
-        try (PushBatch batch = CollisionFrame.collectPushable(
-                livingSource,
-                sourceTeam,
-                sourceTeam == null
-                        ? Team.CollisionRule.ALWAYS : sourceTeam.getCollisionRule(),
-                VanillaMethodDetector.usesVanillaDoPush(livingSource)
-        )) {
+        try (PushBatch batch = CollisionAccess.of(livingSource).collectPushable(
+            livingSource, sourceTeam, sourceTeam == null ? Team.CollisionRule.ALWAYS : sourceTeam.getCollisionRule())) {
             for (int index = 0; index < batch.size(); index++) {
                 if (batch.target(index) == target) {
                     accelerated = true;

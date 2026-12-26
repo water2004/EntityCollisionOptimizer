@@ -13,7 +13,6 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,7 +59,6 @@ final class ProjectileInteractionParity {
             var target = scene.spawn(EntityType.ZOMBIE, new Vec3(fixture == 4 ? 6.0 : 11.0, 1, 4.5));
             target.setNoGravity(true);
             target.setDeltaMovement(Vec3.ZERO);
-            CollisionFrame.begin(helper.getLevel());
             item.use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
             Projectile projectile = null;
             for (var entity : helper.getLevel().getAllEntities()) {

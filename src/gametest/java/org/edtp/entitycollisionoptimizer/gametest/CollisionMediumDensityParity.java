@@ -10,7 +10,6 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -100,17 +99,15 @@ final class CollisionMediumDensityParity {
             zeroVelocities(vanilla);
             zeroVelocities(accelerated);
 
-            CollisionFrame.end(level);
             for (Zombie source : vanilla) {
                 if (source.isAlive()) {
                     VanillaReference.pushEntities(source);
                 }
             }
 
-            CollisionFrame.begin(level);
             for (Zombie source : accelerated) {
                 if (source.isAlive()) {
-                    ((LivingEntityTestInvoker) source).entityCollisionOptimizer$invokePushEntities();
+                    ((LivingEntityTestInvoker) source).eco$invokePushEntities();
                 }
             }
 
@@ -135,7 +132,6 @@ final class CollisionMediumDensityParity {
             for (PlayerTeam team : acceleratedTeams) {
                 scoreboard.removePlayerTeam(team);
             }
-            CollisionFrame.end(level);
         }
     }
 

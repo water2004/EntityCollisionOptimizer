@@ -9,7 +9,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,14 +57,13 @@ final class MixedEntityInteractionParity {
                 entity.needsSync = false;
                 entity.getRandom().setSeed(0xEC0262);
             }
-            CollisionFrame.begin(helper.getLevel());
             List<InteractionScene.State> states = new ArrayList<>();
             entities.forEach(entity -> states.add(InteractionScene.State.of(entity)));
             for (int phase = 0; phase < 4; phase++) {
-                // Include within-frame geometry changes; every phase preserves vanilla call order.
+                // Include geometry changes between pushes; every phase preserves vanilla call order.
                 if (phase == 2) entities.getLast().setPos(entities.getLast().position().add(0.08, 0, -0.04));
                 for (Entity entity : entities) {
-                    if (entity instanceof LivingEntity living) ((LivingEntityTestInvoker) living).entityCollisionOptimizer$invokePushEntities();
+                    if (entity instanceof LivingEntity living) ((LivingEntityTestInvoker) living).eco$invokePushEntities();
                 }
                 entities.forEach(entity -> states.add(InteractionScene.State.of(entity)));
             }

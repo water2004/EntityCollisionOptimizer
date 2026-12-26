@@ -1,0 +1,497 @@
+package org.edtp.entitycollisionoptimizer.collision.entity;
+
+import net.minecraft.core.SectionPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.AbortableIterationConsumer.Continuation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Team.CollisionRule;
+import net.minecraft.world.scores.Team;
+import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
+import org.edtp.entitycollisionoptimizer.collision.blocks.BlockCollisionQuery;
+import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityBodyTestAccess;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Contract checks for lazy metadata publication and reentrant world callbacks. */
+public final class MetadataRefreshChecks {
+    private MetadataRefreshChecks() { }
+
+    public static void verify(GameTestHelper helper) {
+        retainedCallbackCandidates(helper);
+        hardTypeFilter(helper);
+        lazyBodyBindings(helper);
+        retainedHardCandidates(helper);
+        metadataRequests(helper);
+        spatialTeams(helper);
+        independentLevels(helper);
+        staleSectionTransfer(helper);
+        nestedQuery(helper);
+        movementDuringRefresh(helper);
+        retirementAndOutputGrowth(helper);
+        restartedTeamEpoch(helper);
+        predicateRevision(helper);
+    }
+
+    private static void lazyBodyBindings(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe target = fixture.add(0.1);
+            Probe remote = fixture.add(64);
+            target.pushable = false;
+            try (var batch = fixture.collisions.collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
+                helper.assertValueEqual(batch.size(), 0, "unpushable target omitted");
+            }
+            unbound(helper, source, target, remote);
+            {
+                var shapes = new org.edtp.entitycollisionoptimizer.collision.blocks.MovementColliders();
+                BlockCollisionQuery.collect(helper.getLevel(), CollisionContext.of(source), source, target.getBoundingBox(), new Entity[]{target}, shapes);
+                Vec3 expected = org.edtp.entitycollisionoptimizer.gametest.mixin.EntityCollisionInvoker.eco$collideWithShapes(
+                        new Vec3(1, 0, 0), target.getBoundingBox().move(-1, 0, 0),
+                        List.of(net.minecraft.world.phys.shapes.Shapes.create(target.getBoundingBox())));
+                helper.assertValueEqual(shapes.clip(
+                        new Vec3(1, 0, 0), target.getBoundingBox().move(-1, 0, 0)),
+                        expected, "hard collider uses current Java bounds");
+            }
+            unbound(helper, source, target, remote); // Hard geometry needs no pushing body either.
+
+            target.pushable = true;
+            ((CollisionCacheState) (Object) target).eco$invalidateCollisionCache();
+            PlayerTeam blocked = new PlayerTeam(helper.getLevel().getScoreboard(), "eco-body-filter-test");
+            blocked.setCollisionRule(Team.CollisionRule.NEVER);
+            target.team = blocked;
+            try (var batch = fixture.collisions.collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
+                helper.assertValueEqual(batch.size(), 0, "team-filtered target omitted");
+            }
+            unbound(helper, source, target, remote);
+
+            target.team = null;
+            fixture.expect(source, target);
+            unbound(helper, source, target, remote); // Query metadata alone must never bind bodies.
+            List<Entity> queryOnly = fixture.collisions.getPushableEntities(
+                    source, source.getBoundingBox(), null, Team.CollisionRule.ALWAYS);
+            helper.assertValueEqual(queryOnly, List.of(target), "query-only candidates match the push query");
+            List<Entity> remoteOnly = fixture.collisions.getPushableEntities(
+                    null, remote.getBoundingBox(), null, Team.CollisionRule.ALWAYS);
+            helper.assertValueEqual(remoteOnly, List.of(remote), "explicit query bounds and null exclusion");
+            unbound(helper, source, target, remote);
+            try (var batch = fixture.collisions.collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
+                helper.assertTrue(batch.size() == 1 && batch.target(0) == target, "resolved candidate bound");
+                helper.assertTrue(((EntityBodyTestAccess) (Object) source).eco$bodyBinding() != null
+                        && ((EntityBodyTestAccess) (Object) target).eco$bodyBinding() != null,
+                        "nonempty batch binds source and target");
+                int reads = target.pushReads;
+                batch.applyPushRun(source, 0, 1);
+                helper.assertValueEqual(target.pushReads, reads, "execution reuses the selected predicate");
+                ((CollisionCacheState) (Object) target).eco$invalidateCollisionCache();
+                batch.applyPushRun(source, 0, 1);
+                helper.assertValueEqual(target.pushReads, reads + 1, "changed target refreshes before execution");
+                int slot = fixture.bodies.trackedSlot(target);
+                fixture.collisions.removeEntity(target);
+                Probe replacement = fixture.add(0.1);
+                helper.assertTrue(fixture.bodies.trackedSlot(replacement) != slot
+                        && batch.target(0) == target, "open batch pins the removed target slot");
+                fixture.collisions.getPushableEntities(source, source.getBoundingBox(), null, Team.CollisionRule.ALWAYS);
+                helper.assertValueEqual(queryOnly, List.of(target), "query list keeps references across removal and nested queries");
+                unbound(helper, replacement, remote);
+            }
+        }
+    }
+
+    private static void retainedHardCandidates(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0), target = fixture.add(.1);
+            Entity[] candidates = fixture.collisions.hardCollisionEntities(source, source.getBoundingBox());
+            helper.assertTrue(candidates.length == 1 && candidates[0] == target,
+                    "hard query captures the original entity");
+            int formerId = fixture.bodies.trackedSlot(target);
+            fixture.collisions.removeEntity(target);
+            Probe replacement = fixture.add(64);
+            helper.assertValueEqual(fixture.bodies.trackedSlot(replacement), formerId,
+                    "fixture reuses the former slot before bounds consumption");
+            target.setBoundingBox(target.getBoundingBox().move(.25, 0, 0));
+            var shapes = new org.edtp.entitycollisionoptimizer.collision.blocks.MovementColliders();
+            BlockCollisionQuery.collect(helper.getLevel(), CollisionContext.of(source), source,
+                    target.getBoundingBox(), candidates, shapes);
+            AABB moving = target.getBoundingBox().move(-1, 0, 0);
+            Vec3 requested = new Vec3(1, 0, 0);
+            Vec3 expected = org.edtp.entitycollisionoptimizer.gametest.mixin.EntityCollisionInvoker.eco$collideWithShapes(
+                    requested, moving, List.of(net.minecraft.world.phys.shapes.Shapes.create(target.getBoundingBox())));
+            helper.assertValueEqual(shapes.clip(requested, moving), expected,
+                    "hard candidates retain identity but consume live bounds after slot reuse");
+            unbound(helper, source, target, replacement);
+        }
+    }
+
+    private static void retainedCallbackCandidates(GameTestHelper helper) {
+        for (boolean typed : new boolean[]{false, true}) {
+            try (var fixture = new Fixture(helper)) {
+                Probe first = fixture.add(0), retired = fixture.add(.1);
+                int retiredId = fixture.bodies.trackedSlot(retired);
+                List<Entity> visited = new ArrayList<>();
+                net.minecraft.util.AbortableIterationConsumer<Entity> consumer = entity -> {
+                    visited.add(entity);
+                    if (entity == first) {
+                        fixture.collisions.removeEntity(retired);
+                        Probe replacement = fixture.add(.2);
+                        helper.assertValueEqual(fixture.bodies.trackedSlot(replacement), retiredId,
+                                "fixture reuses the ID while the outer snapshot is live");
+                        List<Entity> nested = new ArrayList<>();
+                        fixture.collisions.getEntities(first.getBoundingBox(), candidate -> {
+                            nested.add(candidate);
+                            return Continuation.CONTINUE;
+                        });
+                        helper.assertValueEqual(nested, List.of(first, replacement),
+                                "nested query sees the replacement");
+                        helper.assertValueEqual(fixture.collisions.getPushableEntities(null, replacement.getBoundingBox(),
+                                null, Team.CollisionRule.ALWAYS), List.of(first, replacement),
+                                "push query sees the replacement");
+                    }
+                    return net.minecraft.util.AbortableIterationConsumer.Continuation.CONTINUE;
+                };
+                if (typed) fixture.collisions.getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(Probe.class),
+                        first.getBoundingBox(), consumer);
+                else fixture.collisions.getEntities(first.getBoundingBox(), consumer);
+                helper.assertValueEqual(visited, List.of(first, retired),
+                        "callback snapshots retain identity across ID reuse and nested queries");
+            }
+        }
+        try (var fixture = new Fixture(helper)) {
+            Probe first = fixture.add(.1), second = fixture.add(.2), remote = fixture.add(64);
+            int[] callbacks = {0};
+            Zombie source = new Zombie(EntityType.ZOMBIE, helper.getLevel()) {
+                @Override public boolean canCollideWith(Entity target) {
+                    if (callbacks[0]++ == 0) fixture.collisions.getPushableEntities(null,
+                            remote.getBoundingBox(), null, Team.CollisionRule.ALWAYS);
+                    return true;
+                }
+            };
+            source.setPos(fixture.origin);
+            fixture.collisions.addEntity(source);
+            helper.assertValueEqual(List.of(fixture.collisions.hardCollisionEntities(source, source.getBoundingBox())),
+                    List.of(first, second), "hard predicates retain their candidates across query buffer reuse");
+        }
+    }
+
+    private static void hardTypeFilter(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Zombie source = new Zombie(EntityType.ZOMBIE, helper.getLevel());
+            source.setPos(fixture.origin);
+            fixture.collisions.addEntity(source);
+            helper.assertValueEqual(fixture.collisions.hardCollisionEntities(source, source.getBoundingBox()).length,
+                    0, "no hard-capable types means no hard candidates");
+            HardTypeProbe target = new HardTypeProbe(helper.getLevel());
+            target.setPos(fixture.origin.add(.1, 0, 0));
+            fixture.collisions.addEntity(target);
+            target.spectator = false;
+            ((CollisionCacheState) (Object) target).eco$invalidateCollisionCache();
+            helper.assertValueEqual(fixture.collisions.getPushableEntities(source, source.getBoundingBox(), null,
+                    Team.CollisionRule.ALWAYS), List.of(target), "spectator transition refreshes actual eligibility");
+            Entity[] hard = fixture.collisions.hardCollisionEntities(source, source.getBoundingBox());
+            helper.assertTrue(hard.length == 1 && hard[0] == target,
+                    "coarse type presence includes initially ineligible spectators");
+
+            Zombie untracked = new Zombie(EntityType.ZOMBIE, helper.getLevel());
+            untracked.setPos(fixture.origin);
+            Entity[] nearby = fixture.collisions.hardCollisionEntities(untracked, untracked.getBoundingBox());
+            helper.assertValueEqual(List.of(nearby), List.of(target), "untracked source still sees colliders");
+            helper.assertTrue(fixture.bodies.trackedSlot(untracked) < 0,
+                "a query must not register its source in the level index");
+            fixture.collisions.removeEntity(target);
+            helper.assertValueEqual(fixture.collisions.hardCollisionEntities(source, source.getBoundingBox()).length,
+                    0, "removing the last hard-capable type empties the lookup");
+        }
+        try (var fixture = new Fixture(helper)) {
+            Zombie source = new Zombie(EntityType.ZOMBIE, helper.getLevel()) {
+                @Override public boolean canCollideWith(Entity other) { return true; }
+            };
+            Zombie target = new Zombie(EntityType.ZOMBIE, helper.getLevel());
+            source.setPos(fixture.origin);
+            target.setPos(fixture.origin.add(.1, 0, 0));
+            fixture.collisions.addEntity(source);
+            fixture.collisions.addEntity(target);
+            Entity[] hard = fixture.collisions.hardCollisionEntities(source, source.getBoundingBox());
+            helper.assertTrue(hard.length == 1 && hard[0] == target,
+                    "custom broad collision predicates still inspect non-hard targets");
+        }
+    }
+
+    private static final class HardTypeProbe extends Zombie {
+        boolean spectator = true;
+        HardTypeProbe(ServerLevel level) { super(EntityType.ZOMBIE, level); }
+        @Override public boolean isSpectator() { return spectator; }
+        @Override public boolean isPushable() { return true; }
+        @Override public boolean canBeCollidedWith(Entity other) { return true; }
+    }
+
+    private static void unbound(GameTestHelper helper, Probe... entities) {
+        for (Probe entity : entities) {
+            helper.assertTrue(((EntityBodyTestAccess) (Object) entity).eco$bodyBinding() == null,
+                    "filtered or query-only entity must remain unbound");
+        }
+    }
+
+    private static void metadataRequests(GameTestHelper helper) {
+        AABB near = new AABB(0, 0, 0, 1, 1, 1);
+        try (var context = new SpatialIndex()) {
+            for (int id = 0; id < 5; id++) {
+                boolean remote = id == 2;
+                context.insertEntity(id, remote ? near.move(160, 0, 0) : near,
+                        SectionPos.asLong(remote ? 10 : 0, 0, 0), id == 1, id != 3);
+                context.updateEntityState(id, id != 4, false, true, id == 1);
+                context.updateEntityTeam(id, null, CollisionRule.ALWAYS, 0);
+            }
+            // Registration publishes hard eligibility without invoking any Java predicate.
+            var hard = context.queryHard(near, 0, true);
+            helper.assertTrue(hard.size() == 1 && hard.get(0) == 1, "hard eligibility at insertion");
+            List<Integer> requests = new ArrayList<>();
+            SpatialIndex.MetadataResolver resolve = (id, fields, epoch) -> {
+                helper.assertValueEqual(id, 1, "only the intersecting selectable derived team is stale");
+                requests.add(fields);
+                if ((fields & SectionMembers.STATE_MISSING) != 0) context.updateEntityState(id, true, false, true, true);
+                if ((fields & SectionMembers.TEAM_MISSING) != 0) context.updateEntityTeam(id, null, CollisionRule.ALWAYS, epoch);
+                return true;
+            };
+            context.queryPushable(near, 0, null, CollisionRule.ALWAYS, true, 1, resolve);
+            context.invalidatePushState(1);
+            context.queryPushable(near, 0, null, CollisionRule.ALWAYS, true, 2, resolve);
+            context.invalidatePushState(1);
+            context.updateEntityState(1, true, false, true, true);
+            var ready = context.queryPushable(near, 0, null, CollisionRule.ALWAYS, true, 2, resolve);
+            helper.assertValueEqual(ready.size(), 2, "same-query retry reuses its team epoch");
+            context.queryPushable(near, 0, null, CollisionRule.ALWAYS, true, 3, resolve);
+            helper.assertValueEqual(requests, List.of(2, 3, 2), "independent state and team refreshes");
+        }
+    }
+
+    private static void independentLevels(GameTestHelper helper) {
+        try (var local = new Fixture(helper); var other = new Fixture(helper)) {
+            Probe source = local.add(0), target = local.add(.1);
+            Probe otherSource = other.add(0), otherTarget = other.add(.1);
+            target.pushable = false;
+            local.expect(source);
+            other.expect(otherSource, otherTarget);
+            int reads = otherTarget.pushReads;
+            target.pushable = true;
+            local.collisions.blocksChanged();
+            local.expect(source, target);
+            other.expect(otherSource, otherTarget);
+            helper.assertValueEqual(otherTarget.pushReads, reads, "block changes are level-local");
+        }
+    }
+
+    private static void staleSectionTransfer(GameTestHelper helper) {
+        try (var index = new SpatialIndex()) {
+            AABB box = new AABB(0, 0, 0, 1, 1, 1);
+            index.insertEntity(0, box, SectionPos.asLong(0, 0, 0), false, false);
+            index.insertEntity(1, box.move(160, 0, 0), SectionPos.asLong(10, 0, 0), false, false);
+            for (int id = 0; id < 2; id++) {
+                index.updateEntityState(id, true, false, true, false);
+                index.updateEntityTeam(id, null, CollisionRule.ALWAYS, 0);
+            }
+            index.teamRevisionAtQuery++;
+            List<Integer> refreshed = new ArrayList<>();
+            SpatialIndex.MetadataResolver resolver = (id, fields, epoch) -> {
+                if ((fields & SectionMembers.TEAM_MISSING) != 0) {
+                    refreshed.add(id);
+                    index.updateEntityTeam(id, null, CollisionRule.ALWAYS, epoch);
+                }
+                index.updateEntityState(id, true, false, true, false);
+                return true;
+            };
+            index.queryPushable(box, -1, null, CollisionRule.ALWAYS, true, 1, resolver);
+            helper.assertValueEqual(refreshed, List.of(0), "only the queried section refreshes teams");
+            index.updateEntityBounds(1, box);
+            index.updateEntitySection(1, SectionPos.asLong(0, 0, 0));
+            index.queryPushable(box, -1, null, CollisionRule.ALWAYS, true, 2, resolver);
+            helper.assertValueEqual(refreshed, List.of(0, 1), "moving from a stale section preserves team invalidation");
+        }
+    }
+
+    private static void spatialTeams(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe near = fixture.add(0.1);
+            Probe remote = fixture.add(1_000_000);
+            helper.assertTrue(near.pushReads == 0 && remote.pushReads == 0, "insertion must not evaluate pushability");
+            fixture.expect(source, near);
+            int pushReads = near.pushReads;
+            int teamReads = near.teamReads;
+            PlayerTeam blocked = new PlayerTeam(helper.getLevel().getScoreboard(), "eco-derived-test");
+            blocked.setCollisionRule(Team.CollisionRule.NEVER);
+            near.team = blocked; // An owner-derived team can change without a scoreboard revision.
+            fixture.expect(source);
+            near.team = null;
+            fixture.expect(source, near);
+            helper.assertValueEqual(near.pushReads, pushReads, "team-only refresh must not evaluate pushability");
+            helper.assertValueEqual(near.teamReads, teamReads + 2, "derived team is read live per spatial query");
+            helper.assertTrue(remote.pushReads == 0 && remote.teamReads == 0,
+                    "remote derived teams must not be read by a local query");
+        }
+    }
+
+    private static void nestedQuery(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe first = fixture.add(0.1);
+            Probe second = fixture.add(0.2);
+            Probe innerSource = fixture.add(64);
+            Probe innerTarget = fixture.add(64.1);
+            first.onTeam = () -> fixture.expect(innerSource, innerTarget);
+            // Inner queries overwrite the shared QueryResult and its count, even without membership changes.
+            fixture.expect(source, first, second);
+            helper.assertTrue(first.teamReads == 1 && second.teamReads == 1,
+                    "restarting after a nested query must preserve refreshed teams");
+        }
+    }
+
+    private static void movementDuringRefresh(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe earlier = fixture.add(0.1);
+            Probe later = fixture.add(0.2);
+            // Force a dense scan to resume after a callback moved an already visited entity.
+            for (int i = 0; i < 256; i++) fixture.add(0).pushable = false;
+            later.onTeam = () -> earlier.setBoundingBox(earlier.getBoundingBox().move(4, 0, 0));
+            fixture.expect(source, later);
+        }
+    }
+
+    private static void retirementAndOutputGrowth(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe first = fixture.add(0.1);
+            Probe retired = fixture.add(0.2);
+            Probe innerSource = fixture.add(64);
+            Probe innerTarget = fixture.add(64.1);
+            Probe[] replacement = new Probe[1];
+            int retiredId = fixture.bodies.trackedSlot(retired);
+            first.onPush = () -> {
+                fixture.collisions.removeEntity(retired);
+                replacement[0] = fixture.add(0.3);
+                helper.assertValueEqual(fixture.bodies.trackedSlot(replacement[0]), retiredId, "fixture reuses retired slot");
+                // Grow the index before a nested query reuses the result buffer.
+                for (int index = 0; index < 768; index++) fixture.add(256 + index);
+                fixture.expect(innerSource, innerTarget);
+            };
+            // The outer scan creates the replacement in its callback. Read its identity after the scan.
+            var actual = fixture.collisions.getPushableEntities(source, source.getBoundingBox(),
+                null, Team.CollisionRule.ALWAYS);
+            helper.assertValueEqual(actual, List.of(first, replacement[0]), "live candidates after slot reuse");
+            helper.assertTrue(retired.pushReads == 0 && retired.teamReads == 0,
+                    "retired requests must not be refreshed or published into a reused slot");
+        }
+    }
+
+    private static void predicateRevision(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe target = fixture.add(0.1);
+            target.onPush = () -> {
+                target.pushable = false;
+                ((CollisionCacheState) (Object) target).eco$invalidateCollisionCache();
+            };
+            fixture.expect(source);
+            helper.assertValueEqual(target.pushReads, 2, "predicate result predating its revision must be recomputed");
+            helper.assertValueEqual(target.teamReads, 0, "non-selectable target needs no team lookup");
+        }
+    }
+
+    private static void restartedTeamEpoch(GameTestHelper helper) {
+        try (var fixture = new Fixture(helper)) {
+            Probe source = fixture.add(0);
+            Probe first = fixture.add(0.1);
+            Probe second = fixture.add(0.2);
+            Probe owner = fixture.add(64);
+            PlayerTeam blocked = new PlayerTeam(helper.getLevel().getScoreboard(), "eco-retired-owner");
+            blocked.setCollisionRule(Team.CollisionRule.NEVER);
+            second.onPush = () -> {
+                first.team = blocked;
+                fixture.collisions.removeEntity(owner);
+            };
+            fixture.expect(source, second);
+            helper.assertValueEqual(first.teamReads, 2, "world restart must reread an earlier derived team");
+        }
+    }
+
+    private static final class Fixture implements AutoCloseable {
+        final GameTestHelper helper;
+        final LevelCollisions collisions = new LevelCollisions();
+        final CollisionStateTable bodies;
+        final Vec3 origin;
+
+        Fixture(GameTestHelper helper) {
+            this.helper = helper;
+            origin = helper.absoluteVec(new Vec3(2, 2, 2));
+            try {
+                Field table = LevelCollisions.class.getDeclaredField("bodies");
+                table.setAccessible(true);
+                bodies = (CollisionStateTable) table.get(collisions);
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError("Cannot inject isolated metadata fixture", failure);
+            }
+        }
+
+        Probe add(double offset) {
+            Probe entity = new Probe(helper.getLevel());
+            entity.setPos(origin.add(offset, 0, 0));
+            entity.pushReads = entity.teamReads = 0;
+            collisions.addEntity(entity);
+            return entity;
+        }
+
+        void expect(Probe source, Probe... targets) {
+            List<Entity> actual = collisions.getPushableEntities(source, source.getBoundingBox(),
+                null, Team.CollisionRule.ALWAYS);
+            helper.assertValueEqual(actual, List.of(targets), "live candidates after callback");
+        }
+
+        @Override
+        public void close() {
+            collisions.close();
+        }
+    }
+
+    private static final class Probe extends Zombie {
+        int pushReads, teamReads;
+        boolean pushable = true;
+        PlayerTeam team;
+        Runnable onPush, onTeam;
+
+        Probe(ServerLevel level) {
+            super(EntityType.ZOMBIE, level);
+        }
+
+        @Override
+        public boolean isPushable() {
+            pushReads++;
+            boolean result = pushable;
+            Runnable callback = onPush;
+            onPush = null;
+            if (callback != null) callback.run();
+            return result;
+        }
+
+        @Override
+        public PlayerTeam getTeam() {
+            teamReads++;
+            Runnable callback = onTeam;
+            onTeam = null;
+            if (callback != null) callback.run();
+            return team;
+        }
+
+        @Override
+        public boolean canBeCollidedWith(Entity source) {
+            return true;
+        }
+    }
+}
