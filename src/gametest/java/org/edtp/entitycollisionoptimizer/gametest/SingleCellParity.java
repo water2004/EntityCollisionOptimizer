@@ -35,7 +35,7 @@ final class SingleCellParity {
                     VoxelShape expectedShape = shifted ? cell.move(offset, offset, offset) : cell;
                     List<VoxelShape> shapes = List.of(expectedShape, subdivided.move(100, 100, 100));
                     Vec3 expected = EntityCollisionInvoker.eco$collideWithShapes(requested, box, shapes);
-                    NativeImpulseParity.exact(helper, MovementClippingParity.clip(requested, box, shapes), expected,
+                    ImpulseParity.exact(helper, MovementClippingParity.clip(requested, box, shapes), expected,
                             "single cell axis=" + axis + " epsilon=" + epsilon + " shifted=" + shifted + " offset=" + offset + " side=" + side);
                     cases++;
                 }

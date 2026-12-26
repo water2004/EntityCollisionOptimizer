@@ -58,7 +58,6 @@ if (enabledTestSuites > 1) {
 loom {
     runs {
         configureEach {
-            vmArg "--enable-native-access=ALL-UNNAMED"
             if (providers.gradleProperty("gameTestFilter").isPresent()) {
                 vmArg "-Dfabric-api.gametest.filter=${providers.gradleProperty('gameTestFilter').get()}"
             }
@@ -171,9 +170,4 @@ publishing {
             from components.java
         }
     }
-}
-
-def cppScript = file('cpp-build.gradle')
-if (cppScript.exists()) {
-    apply from: cppScript
 }

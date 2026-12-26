@@ -1,10 +1,9 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.player.Player;
@@ -14,7 +13,6 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.List;
 import java.util.UUID;
@@ -54,8 +52,7 @@ final class CollisionPushParity {
             List<Vec3> vanilla = velocities(entities);
 
             zeroVelocities(entities);
-            CollisionFrame.begin(helper.getLevel());
-            ((LivingEntityTestInvoker) source).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) source).eco$invokePushEntities();
             List<Vec3> accelerated = velocities(entities);
 
             for (int index = 0; index < entities.size(); index++) {
@@ -72,7 +69,6 @@ final class CollisionPushParity {
             for (LivingEntity entity : entities) {
                 entity.discard();
             }
-            CollisionFrame.end(helper.getLevel());
         }
     }
 
@@ -84,7 +80,6 @@ final class CollisionPushParity {
     }
 
     private static void verifyParrotPlayerCollision(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
         Vec3 anchor = new Vec3(0.5, 1.0, 35.0);
         ServerPlayer player = spawnPlayer(helper, anchor.add(0.18, 0.0, 0.07));
         Parrot vanillaSource = (Parrot) spawnEntity(helper, EntityTypes.PARROT, anchor);
@@ -99,8 +94,7 @@ final class CollisionPushParity {
             player.setDeltaMovement(Vec3.ZERO);
             acceleratedSource = (Parrot) spawnEntity(helper, EntityTypes.PARROT, anchor);
             acceleratedSource.setDeltaMovement(Vec3.ZERO);
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             assertVectorEqual(
                     helper,
@@ -120,7 +114,6 @@ final class CollisionPushParity {
             if (acceleratedSource != null) {
                 acceleratedSource.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 
@@ -129,7 +122,6 @@ final class CollisionPushParity {
             GameType gameType,
             int scenarioIndex
     ) {
-        ServerLevel level = helper.getLevel();
         Vec3 anchor = new Vec3(1.5 + (scenarioIndex % 4) * 8.0, 1.0, 32.0);
         Vec3 playerPosition = anchor.add(0.18, 0.0, 0.07);
         Player player = spawnMockServerPlayer(helper, playerPosition, gameType);
@@ -138,7 +130,6 @@ final class CollisionPushParity {
         try {
             helper.assertValueEqual(player.gameMode(), gameType, "player mode setup: " + gameType);
             zeroVelocities(List.of(player, vanillaSource));
-            CollisionFrame.end(level);
             VanillaReference.pushEntities(vanillaSource);
             Vec3 vanillaPlayerVelocity = player.getDeltaMovement();
             Vec3 vanillaSourceVelocity = vanillaSource.getDeltaMovement();
@@ -148,8 +139,7 @@ final class CollisionPushParity {
             player.setDeltaMovement(Vec3.ZERO);
             acceleratedSource = spawnZombie(helper, anchor);
             acceleratedSource.setDeltaMovement(Vec3.ZERO);
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             assertVectorEqual(
                     helper,
@@ -173,7 +163,6 @@ final class CollisionPushParity {
             if (acceleratedSource != null) {
                 acceleratedSource.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 }

@@ -29,7 +29,7 @@ final class MovementClippingParity {
                         new Vec3(1, -.3, -1), new Vec3(-1, .7, 1),
                         new Vec3(0, -1, 0), new Vec3(1, 0, 0), new Vec3(0, 0, -1),
                         new Vec3(-0.0, 0, -0.0), new Vec3(1e-8, -1e-7, Math.nextUp(1e-7)))) {
-                    NativeImpulseParity.exact(helper, clip(requested, box, shapes),
+                    ImpulseParity.exact(helper, clip(requested, box, shapes),
                             EntityCollisionInvoker.eco$collideWithShapes(requested, box, shapes),
                             "Java clipping " + label + " shift=" + shift + " box=" + local + " delta=" + requested);
                     count++;
@@ -50,7 +50,7 @@ final class MovementClippingParity {
                 AABB box = new AABB(side < 0 ? -1 : 1 + epsilon, 0, 0, side < 0 ? epsilon : 2, 1, 1);
                 Vec3 requested = new Vec3(-side, -0.0, 0);
                 List<VoxelShape> shapes = List.of(Shapes.block(), Shapes.empty());
-                NativeImpulseParity.exact(helper, clip(requested, box, shapes),
+                ImpulseParity.exact(helper, clip(requested, box, shapes),
                         EntityCollisionInvoker.eco$collideWithShapes(requested, box, shapes),
                         "Java contact epsilon=" + epsilon + " side=" + side);
             }
@@ -85,7 +85,7 @@ final class MovementClippingParity {
                 AABB box = new AABB(offset - .5, .5 + epsilon, offset - .5, offset + .5, 1.5, offset + .5);
                 for (Vec3 request : List.of(new Vec3(1, -.2, .5), new Vec3(-1, .2, -.5),
                         new Vec3(epsilon, epsilon, epsilon), new Vec3(-0.0, 0, -0.0))) {
-                    NativeImpulseParity.exact(helper, colliders.clip(request, box),
+                    ImpulseParity.exact(helper, colliders.clip(request, box),
                             EntityCollisionInvoker.eco$collideWithShapes(request, box, expected),
                             "mixed numeric colliders offset=" + offset + " epsilon=" + epsilon);
                     comparisons++;
@@ -103,7 +103,7 @@ final class MovementClippingParity {
             colliders.addBlock(offset, 0, offset);
             Vec3 request = new Vec3(.25, -.5, -.25);
             AABB box = new AABB(offset, 1, offset, offset + .5, 2, offset + .5);
-            NativeImpulseParity.exact(helper, colliders.clip(request, box),
+            ImpulseParity.exact(helper, colliders.clip(request, box),
                     EntityCollisionInvoker.eco$collideWithShapes(request, box,
                             List.of(Shapes.block().move(offset, 0, offset))), "clear does not retain old entries");
         }

@@ -2,6 +2,7 @@ package org.edtp.entitycollisionoptimizer.gametest;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -17,6 +18,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -90,6 +92,26 @@ final class CollisionTestSupport {
         zombie.setSilent(true);
         zombie.setPersistenceRequired();
         return zombie;
+    }
+
+    static List<Entity> fillSectionOutsideQuery(GameTestHelper helper, Entity anchor, AABB query) {
+        SectionPos section = SectionPos.of(anchor);
+        Vec3 outside = null;
+        for (double y : new double[]{.5, 15.5}) {
+            Vec3 point = new Vec3(section.minBlockX() + .5, section.minBlockY() + y, section.minBlockZ() + .5);
+            if (!new AABB(point.x - .5, point.y, point.z - .5, point.x + .5, point.y + 2, point.z + .5).intersects(query)) {
+                outside = point;
+                break;
+            }
+        }
+        helper.assertTrue(outside != null, "dense routing fixture needs space outside the query");
+        List<Entity> padding = new ArrayList<>();
+        for (int index = 0; index < 64; index++) {
+            Entity entity = spawnEntity(helper, EntityTypes.ARMOR_STAND, new Vec3(2, 2, 2));
+            entity.setPos(outside);
+            padding.add(entity);
+        }
+        return padding;
     }
 
     static void ensureEntityTicks(GameTestHelper helper, Vec3 position) {

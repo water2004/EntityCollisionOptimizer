@@ -1,45 +1,27 @@
 package org.edtp.entitycollisionoptimizer.mixin;
 
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 import net.minecraft.server.level.ServerLevel;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.LevelCollisions;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.function.BooleanSupplier;
-
 @Mixin(ServerLevel.class)
-public abstract class ServerLevelMixin {
+public abstract class ServerLevelMixin implements CollisionAccess {
+    @Unique private final LevelCollisions eco$collisions = new LevelCollisions();
+
+    @Override
+    public LevelCollisions eco$collisions() {
+        return eco$collisions;
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"))
-    /* Attach the entity storage to the server level after initialization */
-    private void entityCollisionOptimizer$attachEntityStorage(CallbackInfo ci) {
-        CollisionFrame.attach((ServerLevel) (Object) this);
+    private void eco$bindEntityStorage(CallbackInfo ci) {
+        var manager = ((ServerLevelAccessor) this).eco$entityManager();
+        var storage = ((PersistentEntitySectionManagerAccessor) manager).eco$sectionStorage();
+        CollisionAccess.bind(storage, eco$collisions);
     }
-
-    /** Begin a collision frame before entity ticking of each tick */
-    @Inject(
-            method = "tick(Ljava/util/function/BooleanSupplier;)V",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/entity/EntityTickList;forEach(Ljava/util/function/Consumer;)V"
-            )
-    )
-    private void entityCollisionOptimizer$beginCollisionFrame(
-            BooleanSupplier shouldKeepTicking,
-            CallbackInfo ci
-    ) {
-        ServerLevel self = (ServerLevel) (Object) this;
-        CollisionFrame.begin(self);
-    }
-
-    /** End the collision frame after the entire level tick */
-    @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("RETURN"))
-    private void entityCollisionOptimizer$endCollisionFrame(
-            BooleanSupplier shouldKeepTicking,
-            CallbackInfo ci
-    ) {
-        CollisionFrame.end((ServerLevel) (Object) this);
-    }
-
 }

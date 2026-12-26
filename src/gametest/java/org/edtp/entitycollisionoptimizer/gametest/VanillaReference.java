@@ -46,7 +46,7 @@ final class VanillaReference {
         }
 
         for (Entity entity : list) {
-            ((LivingEntityTestInvoker) source).entityCollisionOptimizer$invokeDoPush(entity);
+            ((LivingEntityTestInvoker) source).eco$invokeDoPush(entity);
         }
     }
 

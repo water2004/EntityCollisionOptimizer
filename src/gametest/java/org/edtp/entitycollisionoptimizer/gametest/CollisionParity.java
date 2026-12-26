@@ -3,7 +3,6 @@ package org.edtp.entitycollisionoptimizer.gametest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.gamerules.GameRules;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 final class CollisionParity {
     private CollisionParity() {
@@ -27,7 +26,6 @@ final class CollisionParity {
             CollisionRepeatedFrameParity.verify(helper);
         } finally {
             level.getGameRules().set(GameRules.MAX_ENTITY_CRAMMING, originalCramming, level.getServer());
-            CollisionFrame.end(level);
         }
     }
 
@@ -40,7 +38,6 @@ final class CollisionParity {
             CollisionMediumDensityParity.verify(helper, "mixed-rules-and-state", 24, true, 8.5);
         } finally {
             level.getGameRules().set(GameRules.MAX_ENTITY_CRAMMING, originalCramming, level.getServer());
-            CollisionFrame.end(level);
         }
     }
 

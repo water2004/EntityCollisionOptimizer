@@ -1,15 +1,14 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
-import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 
 /** Change chunk tickets around stationary entities, without relying on movement invalidation. */
 final class EntityTickingPushabilityParity {
@@ -26,7 +25,6 @@ final class EntityTickingPushabilityParity {
             for (Zombie entity : entities) if (entity != null) entity.discard();
             chunks.removeTicketWithRadius(TicketType.FORCED, targetChunk, 2);
             chunks.removeTicketWithRadius(TicketType.FORCED, anchor, 2);
-            CollisionFrame.end(level);
         };
         helper.runBeforeTestEnd(cleanup);
         var sequence = helper.startSequence();
@@ -72,11 +70,14 @@ final class EntityTickingPushabilityParity {
     private static void check(GameTestHelper helper, Zombie[] entities, boolean ticking) {
         for (Zombie entity : entities) {
             helper.assertValueEqual(entity.isPushable(), ticking, "vanilla ticking pushability");
-            helper.assertValueEqual(((CollisionCacheState) entity).entityCollisionOptimizer$isPushableCached(),
-                    ticking, "cached ticking pushability");
+            var nearby = CollisionAccess.of(helper.getLevel()).getPushableEntities(entity, entity.getBoundingBox(),
+                    null, Team.CollisionRule.ALWAYS);
+            helper.assertValueEqual(nearby.contains(entity == entities[0] ? entities[1] : entities[0]),
+                    ticking, "indexed ticking pushability");
         }
-        try (var batch = CollisionFrame.collectPushable(entities[0], null, Team.CollisionRule.ALWAYS, true)) {
-            helper.assertValueEqual(batch.size(), ticking ? 1 : 0, "native ticking candidate eligibility");
+        try (var batch = CollisionAccess.of(entities[0]).collectPushable(
+            entities[0], null, Team.CollisionRule.ALWAYS)) {
+            helper.assertValueEqual(batch.size(), ticking ? 1 : 0, "indexed ticking candidate eligibility");
         }
     }
 }

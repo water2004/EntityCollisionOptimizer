@@ -100,8 +100,12 @@ final class TamedAnimalPens extends BenchmarkScenario {
     @Override boolean ready() {
         if (!residents.isEmpty()) return true;
         for (int pen = 0; pen < COLUMNS * ROWS; pen++) {
-            BlockPos position = new BlockPos(pen % COLUMNS * PEN_PITCH + 2, 1, pen / COLUMNS * PEN_PITCH + 2);
-            if (!helper.getLevel().isPositionEntityTicking(helper.absolutePos(position))) return false;
+            int x = pen % COLUMNS * PEN_PITCH, z = pen / COLUMNS * PEN_PITCH;
+            // A pen can straddle a chunk boundary even when its center already ticks.
+            for (int dx : new int[]{1, PEN_SIZE - 1}) for (int dz : new int[]{1, PEN_SIZE - 1}) {
+                BlockPos position = new BlockPos(x + dx, 1, z + dz);
+                if (!helper.getLevel().isPositionEntityTicking(helper.absolutePos(position))) return false;
+            }
         }
         // Chunk loading is asynchronous; admit the pets only after every pen can tick entities.
         spawnPets();

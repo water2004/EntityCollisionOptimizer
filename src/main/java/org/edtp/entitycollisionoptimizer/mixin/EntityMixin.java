@@ -1,145 +1,98 @@
 package org.edtp.entitycollisionoptimizer.mixin;
 
-import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
-import org.edtp.entitycollisionoptimizer.collision.CollisionBodyAccess;
-import org.edtp.entitycollisionoptimizer.collision.CollisionCacheEpochs;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
-import net.minecraft.world.phys.AABB;
+import org.edtp.entitycollisionoptimizer.collision.CollisionBodyAccess;
+import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
+import org.edtp.entitycollisionoptimizer.collision.CollisionRevisions;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.IndexedEntity;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.objectweb.asm.Opcodes;
+
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin implements CollisionCacheState {
+    @Unique private static final int eco$FALL_FLYING = 7;
+
+    @Unique private volatile long eco$collisionRevision;
 
     @Unique
-    private long entityCollisionOptimizer$collisionRevision;
+    private static final AtomicLongFieldUpdater<Entity> eco$REVISION = AtomicLongFieldUpdater.newUpdater(
+            Entity.class, "eco$collisionRevision");
+
+    @Unique private volatile IndexedEntity eco$indexEntry;
+
+    @Override
+    public IndexedEntity eco$indexEntry() { return eco$indexEntry; }
+
+    @Override
+    public void eco$setIndexEntry(IndexedEntity entry) { eco$indexEntry = entry; }
+
+    @Override
+    public long eco$collisionRevision() {
+        return eco$collisionRevision;
+    }
 
     @Unique
-    private volatile boolean entityCollisionOptimizer$indexed;
-
-    @Override
-    public boolean entityCollisionOptimizer$isIndexed() {
-        return entityCollisionOptimizer$indexed;
-    }
-
-    @Override
-    public void entityCollisionOptimizer$setIndexed(boolean indexed) {
-        entityCollisionOptimizer$indexed = indexed;
-    }
-
-    @Unique
-    private long entityCollisionOptimizer$pushableEntityRevision = Long.MIN_VALUE;
-
-    @Unique
-    private long entityCollisionOptimizer$pushableBlockRevision = Long.MIN_VALUE;
-
-    @Unique
-    private int entityCollisionOptimizer$pushState;
-
-    @Override
-    public boolean entityCollisionOptimizer$isPushableCached() {
-        return (entityCollisionOptimizer$pushState() & PUSHABLE) != 0;
-    }
-
-    @Override
-    public int entityCollisionOptimizer$pushState() {
-        long blocks = CollisionCacheEpochs.blockRevision();
-        long entityRevision = entityCollisionOptimizer$collisionRevision;
-        if (entityCollisionOptimizer$pushableEntityRevision != entityRevision
-                || entityCollisionOptimizer$pushableBlockRevision != blocks) {
-            Entity self = (Entity) (Object) this;
-            entityCollisionOptimizer$pushState = (self.isPushable() ? PUSHABLE : 0)
-                    | (self.isVehicle() ? VEHICLE : 0) | (self.isPassenger() ? PASSENGER : 0)
-                    | (self instanceof LivingEntity living && living.isSleeping() ? SLEEPING : 0);
-            entityCollisionOptimizer$pushableEntityRevision = entityRevision;
-            entityCollisionOptimizer$pushableBlockRevision = blocks;
-        }
-        return entityCollisionOptimizer$pushState;
-    }
-
-    @Override
-    public long entityCollisionOptimizer$collisionRevision() {
-        return entityCollisionOptimizer$collisionRevision;
-    }
-
-    @Override
-    public void entityCollisionOptimizer$invalidateCollisionCache() {
-        entityCollisionOptimizer$collisionRevision++;
+    private void eco$expirePushability() {
+        eco$REVISION.incrementAndGet((Entity) (Object) this);
         ((CollisionBodyAccess) this).eco$invalidatePushState();
-        CollisionFrame.invalidateEntity((Entity) (Object) this);
     }
 
-    @Inject(
-            method = "setBoundingBox(Lnet/minecraft/world/phys/AABB;)V",
-            at = @At("RETURN")
-    )
-    private void entityCollisionOptimizer$onSetBoundingBox(AABB boundingBox, CallbackInfo ci) {
+    @Override
+    public void eco$invalidateCollisionCache() {
+        eco$expirePushability();
+        IndexedEntity entry = eco$indexEntry;
+        if (entry != null) entry.invalidatePushState();
+    }
+
+    @Inject(method = "setBoundingBox", at = @At("RETURN"))
+    private void eco$onSetBoundingBox(CallbackInfo ci) {
         Entity self = (Entity) (Object) this;
-        entityCollisionOptimizer$collisionRevision++;
-        ((CollisionBodyAccess) this).eco$invalidatePushState();
-        CollisionFrame.updateBoundingBox(self);
+        eco$expirePushability();
+        // Chunk workers construct untracked entities while the level may be waiting for that chunk.
+        IndexedEntity entry = eco$indexEntry;
+        if (entry != null) entry.updateBounds(self.getBoundingBox());
     }
 
     @Inject(method = "setRemoved", at = @At("RETURN"))
-    private void entityCollisionOptimizer$onSetRemoved(
-            Entity.RemovalReason reason,
-            CallbackInfo ci
-    ) {
-        entityCollisionOptimizer$invalidateCollisionCache();
+    private void eco$onSetRemoved(CallbackInfo ci) {
+        eco$invalidateCollisionCache();
         Entity self = (Entity) (Object) this;
-        if (self.level() instanceof net.minecraft.server.level.ServerLevel level) {
-            CollisionFrame.trackingEnded(level, self);
+        if (self.level() instanceof ServerLevel level) {
+            CollisionAccess.of(level).removeEntity(self);
         }
     }
 
     @Inject(method = {"baseTick", "setPosRaw"}, at = @At(value = "FIELD",
-            target = "Lnet/minecraft/world/entity/Entity;inBlockState:Lnet/minecraft/world/level/block/state/BlockState;",
+            target = "Lnet/minecraft/world/entity/Entity;inBlockState:"
+                + "Lnet/minecraft/world/level/block/state/BlockState;",
             opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER))
     private void eco$onInBlockStateExpired(CallbackInfo ci) {
-        // Pushability depends on vanilla's cached in-block state, not just the world block revision.
-        // Expire derived state at the same point, including raw position updates without an AABB update.
-        entityCollisionOptimizer$invalidateCollisionCache();
+        // Raw movement can expire the in-block state without changing the bounding box.
+        eco$invalidateCollisionCache();
     }
 
-    @Inject(method = "unsetRemoved", at = @At("RETURN"))
-    private void entityCollisionOptimizer$onUnsetRemoved(CallbackInfo ci) {
-        entityCollisionOptimizer$invalidateCollisionCache();
+    @Inject(method = {"unsetRemoved", "setPose"}, at = @At("RETURN"))
+    private void eco$onCollisionStateChanged(CallbackInfo ci) {
+        eco$invalidateCollisionCache();
     }
 
     @Inject(method = "setSharedFlag", at = @At("RETURN"))
-    private void entityCollisionOptimizer$onSetSharedFlag(
-            int flag,
-            boolean value,
-            CallbackInfo ci
-    ) {
-        if (flag == 7) {
-            entityCollisionOptimizer$invalidateCollisionCache();
-        }
+    private void eco$onSharedFlagChanged(int flag, boolean value, CallbackInfo ci) {
+        if (flag == eco$FALL_FLYING) eco$invalidateCollisionCache();
     }
 
-    @Inject(method = "setPose", at = @At("RETURN"))
-    private void entityCollisionOptimizer$onSetPose(Pose pose, CallbackInfo ci) {
-        entityCollisionOptimizer$invalidateCollisionCache();
-    }
-
-    @Inject(method = "addPassenger", at = @At("RETURN"))
-    private void entityCollisionOptimizer$onAddPassenger(Entity passenger, CallbackInfo ci) {
-        CollisionCacheEpochs.invalidateVehicles();
-        entityCollisionOptimizer$invalidateCollisionCache();
-        ((CollisionCacheState) passenger).entityCollisionOptimizer$invalidateCollisionCache();
-    }
-
-    @Inject(method = "removePassenger", at = @At("RETURN"))
-    private void entityCollisionOptimizer$onRemovePassenger(Entity passenger, CallbackInfo ci) {
-        CollisionCacheEpochs.invalidateVehicles();
-        entityCollisionOptimizer$invalidateCollisionCache();
-        ((CollisionCacheState) passenger).entityCollisionOptimizer$invalidateCollisionCache();
+    @Inject(method = {"addPassenger", "removePassenger"}, at = @At("RETURN"))
+    private void eco$passengersChanged(Entity passenger, CallbackInfo ci) {
+        CollisionRevisions.invalidateVehicles();
+        eco$invalidateCollisionCache();
+        ((CollisionCacheState) passenger).eco$invalidateCollisionCache();
     }
 }

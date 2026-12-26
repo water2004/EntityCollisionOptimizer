@@ -11,6 +11,7 @@ import org.edtp.entitycollisionoptimizer.collision.blocks.CollisionBlockMask;
 /** Covers palette writes below Level/LevelChunk as well as copy and deserialization. */
 final class BlockMaskParity {
     static void verify(GameTestHelper helper, PalettedContainer<BlockState> liveStates) {
+        ConcurrentPaletteChecks.verify(helper, liveStates);
         PalettedContainer<BlockState> states = liveStates.copy();
         check(helper, states);
         var random = new java.util.Random(262);
@@ -92,7 +93,7 @@ final class BlockMaskParity {
     }
 
     static int row(CollisionBlockMask palette, int y, int z, int edgesYZ, int edgesX) {
-        var rows = palette.entityCollisionOptimizer$collisionRows(y, y, z, z);
+        var rows = palette.eco$collisionRows(y, y, z, z);
         long masks = rows.masks(y << 4 | z);
         int selected = (int) (masks >>> (edgesYZ * 16)) & 0xffff;
         if (edgesX == 0) return selected;

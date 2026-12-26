@@ -16,16 +16,17 @@ import java.util.Optional;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityStateMixin {
     @Shadow @Final private static EntityDataAccessor<Optional<BlockPos>> SLEEPING_POS_ID;
+
     @Inject(method = "onSyncedDataUpdated", at = @At("HEAD"))
     private void eco$onDataUpdated(EntityDataAccessor<?> accessor, CallbackInfo ci) {
         // Sleeping position, not pose, is the authority used by LivingEntity.push.
         if (accessor.equals(SLEEPING_POS_ID)) {
-            ((CollisionCacheState) this).entityCollisionOptimizer$invalidateCollisionCache();
+            ((CollisionCacheState) this).eco$invalidateCollisionCache();
         }
     }
 
     @Inject(method = "setHealth", at = @At("RETURN"))
-    private void eco$onSetHealth(float health, CallbackInfo ci) {
-        ((CollisionCacheState) this).entityCollisionOptimizer$invalidateCollisionCache();
+    private void eco$onSetHealth(CallbackInfo ci) {
+        ((CollisionCacheState) this).eco$invalidateCollisionCache();
     }
 }

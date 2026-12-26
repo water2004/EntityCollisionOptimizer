@@ -8,7 +8,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -61,7 +60,6 @@ final class FluidInteractionParity {
             entity.setDeltaMovement(Vec3.ZERO);
             List<InteractionScene.State> states = new ArrayList<>();
             for (int step = 0; step < 12; step++) {
-                CollisionFrame.begin(helper.getLevel());
                 InteractionScene.prepareTick(entity);
                 Vec3 before = entity.position();
                 if (entity instanceof LivingEntity living) {
@@ -70,7 +68,6 @@ final class FluidInteractionParity {
                     living.applyEffectsFromBlocks(before, living.position());
                 } else entity.tick();
                 states.add(InteractionScene.State.of(entity));
-                CollisionFrame.end(helper.getLevel());
             }
             return states;
         }

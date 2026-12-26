@@ -10,12 +10,11 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -147,7 +146,6 @@ final class ElderGuardianPipe extends BenchmarkScenario {
         residents.forEach(resident -> resident.entity.discard());
         residents.clear();
         if (level != null) {
-            CollisionFrame.end(level);
             if (forced) level.getChunkSource().removeTicketWithRadius(TicketType.FORCED, CENTER, LOAD_RADIUS);
         }
         forced = false;

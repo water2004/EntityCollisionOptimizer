@@ -1,6 +1,5 @@
 package org.edtp.entitycollisionoptimizer.mixin;
 
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -18,66 +17,68 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(PalettedContainer.class)
 public abstract class PalettedContainerMixin<T> implements CollisionBlockMask {
     @Shadow public abstract T get(int x, int y, int z);
-    @Unique private CollisionRows entityCollisionOptimizer$collisionRows;
+    @Unique private volatile CollisionRows eco$collisionRows;
 
     @Unique
-    private CollisionRows entityCollisionOptimizer$decodeRow(int y, int z, int row) {
-        CollisionRows rows = entityCollisionOptimizer$collisionRows;
-        if (rows == null) {
-            rows = new CollisionRows();
-            entityCollisionOptimizer$collisionRows = rows;
-        }
+    private void eco$decodeRow(CollisionRows rows, int y, int z, int row) {
         long bits = 0;
         // A cold query reads only the requested 16-block row, not all 4,096 section blocks.
-        for (int x = 0; x < 16; x++) bits |= entityCollisionOptimizer$flags((BlockState) get(x, y, z)) << x;
+        for (int x = 0; x < 16; x++) bits |= eco$flags((BlockState) get(x, y, z)) << x;
         rows.initialize(row, bits);
-        return rows;
     }
 
     @Override
-    public CollisionRows entityCollisionOptimizer$collisionRows(int minY, int maxY, int minZ, int maxZ) {
-        if (entityCollisionOptimizer$collisionRows != null
-                && entityCollisionOptimizer$collisionRows.knownRectangle(minY, maxY, minZ, maxZ)) {
-            return entityCollisionOptimizer$collisionRows;
-        }
-        for (int y = minY; y <= maxY; y++) for (int z = minZ; z <= maxZ; z++) {
-            int row = (y << 4) | z;
-            if (entityCollisionOptimizer$collisionRows == null || !entityCollisionOptimizer$collisionRows.known(row)) {
-                entityCollisionOptimizer$decodeRow(y, z, row);
+    public CollisionRows eco$collisionRows(int minY, int maxY, int minZ, int maxZ) {
+        CollisionRows rows = eco$collisionRows;
+        if (rows != null && rows.knownRectangle(minY, maxY, minZ, maxZ)) return rows;
+        // Warm scans never take this monitor. Cold decoding and direct palette-write
+        // hooks share it so publishing one row cannot lose another reader's cache.
+        synchronized (this) {
+            rows = eco$collisionRows;
+            if (rows == null) eco$collisionRows = rows = new CollisionRows();
+            for (int y = minY; y <= maxY; y++) for (int z = minZ; z <= maxZ; z++) {
+                int row = (y << 4) | z;
+                if (!rows.known(row)) eco$decodeRow(rows, y, z, row);
             }
+            return rows;
         }
-        return entityCollisionOptimizer$collisionRows;
     }
 
     @Inject(method = "set(ILjava/lang/Object;)V", at = @At("RETURN"))
-    private void entityCollisionOptimizer$afterSet(int index, T value, CallbackInfo ci) {
-        entityCollisionOptimizer$updateBit(index, value);
+    private void eco$afterSet(int index, T value, CallbackInfo ci) {
+        eco$updateBit(index);
     }
 
     @Inject(method = "getAndSet(ILjava/lang/Object;)Ljava/lang/Object;", at = @At("RETURN"))
-    private void entityCollisionOptimizer$afterGetAndSet(int index, T value, CallbackInfoReturnable<T> cir) {
-        entityCollisionOptimizer$updateBit(index, value);
+    private void eco$afterGetAndSet(int index, T value, CallbackInfoReturnable<T> cir) {
+        eco$updateBit(index);
     }
 
     @Unique
-    private void entityCollisionOptimizer$updateBit(int index, T value) {
-        CollisionRows rows = entityCollisionOptimizer$collisionRows;
-        if (rows == null) return;
-        // Block-state palettes use x | z << 4 | y << 8. Biome palettes never build this index.
-        if (!rows.known(index >>> 4)) return;
-        long flags = entityCollisionOptimizer$flags((BlockState) value);
-        rows.update(index, flags);
+    private void eco$updateBit(int index) {
+        if (eco$collisionRows == null) return;
+        synchronized (this) {
+            CollisionRows rows = eco$collisionRows;
+            if (rows == null || !rows.known(index >>> 4)) return;
+            // A different writer may already have replaced the callback's value while
+            // this hook waited. Publish the palette's current cell, never that old argument.
+            BlockState current = (BlockState) get(index & 15, index >>> 8, (index >>> 4) & 15);
+            rows.update(index, eco$flags(current));
+        }
     }
 
     @Unique
-    private static long entityCollisionOptimizer$flags(BlockState state) {
+    private static long eco$flags(BlockState state) {
         if (state.isAir()) return 0;
         // These are state-only vanilla halo predicates, not context-dependent collision shapes.
         return 1L | (state.hasLargeCollisionShape() ? 1L << 16 : 0) | (state.is(Blocks.MOVING_PISTON) ? 1L << 32 : 0);
     }
 
-    @Inject(method = "read", at = @At("HEAD"))
-    private void entityCollisionOptimizer$beforeRead(FriendlyByteBuf buffer, CallbackInfo ci) {
-        entityCollisionOptimizer$collisionRows = null;
+    // Discard pre-read rows and any rows decoded while the palette was being replaced.
+    @Inject(method = "read", at = {@At("HEAD"), @At("RETURN")})
+    private void eco$discardCollisionRows(CallbackInfo ci) {
+        synchronized (this) {
+            eco$collisionRows = null;
+        }
     }
 }

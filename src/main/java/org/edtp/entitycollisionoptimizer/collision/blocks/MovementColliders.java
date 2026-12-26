@@ -157,7 +157,8 @@ public final class MovementColliders {
         return result;
     }
 
-    private static void addHeight(FloatArraySet heights, double coordinate, double baseY, float maxStep, float clippedY) {
+    private static void addHeight(FloatArraySet heights, double coordinate, double baseY,
+        float maxStep, float clippedY) {
         float height = (float) (coordinate - baseY);
         if (height < 0.0F || height == clippedY || height > maxStep) return;
         heights.add(height);

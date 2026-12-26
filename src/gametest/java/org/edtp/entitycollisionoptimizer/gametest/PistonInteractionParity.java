@@ -11,7 +11,6 @@ import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.List;
 
@@ -62,7 +61,6 @@ final class PistonInteractionParity {
             }
             entity.setDeltaMovement(Vec3.ZERO);
             Vec3 before = entity.position();
-            CollisionFrame.begin(helper.getLevel());
             PistonMovingBlockEntity.tick(helper.getLevel(), pos, moving, piston);
             return new Outcome(before, InteractionScene.State.of(entity));
         }

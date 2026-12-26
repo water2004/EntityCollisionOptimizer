@@ -77,22 +77,18 @@ public final class JfrWindowSummary {
             print("leaf source line (JIT attribution, not instruction timing)", samples.leafLines, samples.count);
             print("nearest ECO caller", samples.nearest, samples.count);
             System.out.println("body boundary leaves (same event denominator, including zero counts)");
-            for (String focus : new String[]{"jdk.internal.foreign.MemorySessionImpl.checkValidStateRaw",
-                    "net.minecraft.world.entity.Entity.eco$publishBody",
-                    "net.minecraft.world.entity.Entity.eco$synchronizeBody",
+            for (String focus : new String[]{
                     "net.minecraft.world.entity.Entity.eco$bindBody",
                     "net.minecraft.world.entity.Entity.eco$writePosition",
                     "net.minecraft.world.entity.Entity.eco$readVelocity",
                     "net.minecraft.world.entity.Entity.eco$writeVelocity",
-                    "net.minecraft.world.entity.Entity.eco$readNeedsSync",
-                    "net.minecraft.world.entity.Entity.eco$writeNeedsSync",
-                    "net.minecraft.world.entity.Entity.entityCollisionOptimizer$pushState",
-                    "org.edtp.entitycollisionoptimizer.natives.CollisionStateTable.velocity",
-                    "org.edtp.entitycollisionoptimizer.natives.CollisionStateTable.position",
-                    "org.edtp.entitycollisionoptimizer.natives.CollisionStateTable.slot",
-                    "org.edtp.entitycollisionoptimizer.natives.CollisionStateTable.invalidateVelocity",
-                    "org.edtp.entitycollisionoptimizer.natives.CollisionPushStates.refresh",
-                    "org.edtp.entitycollisionoptimizer.natives.PushBatch.applyNativeRun"}) {
+                    "net.minecraft.world.entity.Entity.eco$invalidatePushState",
+                    "org.edtp.entitycollisionoptimizer.collision.entity.CollisionStateTable.velocity",
+                    "org.edtp.entitycollisionoptimizer.collision.entity.CollisionStateTable.position",
+                    "org.edtp.entitycollisionoptimizer.collision.entity.CollisionStateTable.trackedSlot",
+                    "org.edtp.entitycollisionoptimizer.collision.entity.CollisionStateTable.invalidatePushState",
+                    "org.edtp.entitycollisionoptimizer.collision.entity.CollisionPushStates.refresh",
+                    "org.edtp.entitycollisionoptimizer.collision.entity.PushBatch.applyPushRun"}) {
                 int count = samples.leaves.getOrDefault(focus, 0);
                 System.out.printf(Locale.ROOT, "%5d %6.2f%% %s%n", count,
                         samples.count == 0 ? 0.0 : 100.0 * count / samples.count, focus);

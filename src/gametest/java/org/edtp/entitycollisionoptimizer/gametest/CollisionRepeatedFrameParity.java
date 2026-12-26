@@ -1,16 +1,14 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.VanillaMethodDetector;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushBatch;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
-import org.edtp.entitycollisionoptimizer.natives.PushBatch;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +22,6 @@ final class CollisionRepeatedFrameParity {
     }
 
     static void verify(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
         List<Zombie> vanilla = new ArrayList<>();
         List<Zombie> accelerated = new ArrayList<>();
         try {
@@ -51,14 +48,12 @@ final class CollisionRepeatedFrameParity {
                 zeroVelocities(vanilla);
                 zeroVelocities(accelerated);
 
-                CollisionFrame.end(level);
                 for (Zombie source : vanilla) {
                     if (source.isAlive()) {
                         VanillaReference.pushEntities(source);
                     }
                 }
 
-                CollisionFrame.begin(level);
                 for (Zombie source : accelerated) {
                     CollisionPredicateParity.assertSpatialQueryMatches(
                             helper,
@@ -70,7 +65,7 @@ final class CollisionRepeatedFrameParity {
                 assertPushOrderMatches(helper, vanilla, accelerated, frame);
                 for (Zombie source : accelerated) {
                     if (source.isAlive()) {
-                        ((LivingEntityTestInvoker) source).entityCollisionOptimizer$invokePushEntities();
+                        ((LivingEntityTestInvoker) source).eco$invokePushEntities();
                     }
                 }
 
@@ -90,7 +85,6 @@ final class CollisionRepeatedFrameParity {
             for (Zombie entity : accelerated) {
                 entity.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 
@@ -120,12 +114,8 @@ final class CollisionRepeatedFrameParity {
             );
             PlayerTeam team = acceleratedSource.getTeam();
             List<Integer> actual = new ArrayList<>();
-            try (PushBatch batch = CollisionFrame.collectPushable(
-                    acceleratedSource,
-                    team,
-                    team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule(),
-                    VanillaMethodDetector.usesVanillaDoPush(acceleratedSource)
-            )) {
+            try (PushBatch batch = CollisionAccess.of(acceleratedSource).collectPushable(
+                acceleratedSource, team, team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule())) {
                 for (int index = 0; index < batch.size(); index++) {
                     actual.add(accelerated.indexOf(batch.target(index)));
                 }

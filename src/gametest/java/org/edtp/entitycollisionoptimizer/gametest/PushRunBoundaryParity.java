@@ -6,9 +6,9 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityVelocityAccessor;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +27,8 @@ public final class PushRunBoundaryParity {
         var actual = run(helper, true);
         helper.assertValueEqual(actual.size(), expected.size(), "special push observation count");
         for (int i = 0; i < actual.size(); i++) {
-            NativeImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity, "special boundary raw velocity " + i);
+            ImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity,
+                "special boundary raw velocity " + i);
             helper.assertValueEqual(actual.get(i).sync, expected.get(i).sync, "special boundary sync " + i);
         }
     }
@@ -44,18 +45,19 @@ public final class PushRunBoundaryParity {
                 entities.get(i).setDeltaMovement(new Vec3(.125 * i, -0.0, -.125 * i));
                 entities.get(i).needsSync = false;
             }
-            CollisionFrame.begin(helper.getLevel());
-            if (enabled) try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
+            if (enabled) try (var batch = CollisionAccess.of(source).collectPushable(
+                source, null, Team.CollisionRule.ALWAYS)) {
+                helper.assertTrue(!batch.isSingleRun(), "boat callback splits the batch");
                 helper.assertValueEqual(batch.size(), 3, "ordinary/boat/ordinary candidates");
                 for (int i = 0; i < 3; i++) {
                     helper.assertTrue(batch.target(i) == entities.get(i + 1), "fixture must retain insertion order");
-                    helper.assertValueEqual(batch.usesNativePush(i), i != 1, "two native runs around special boat push");
+                    helper.assertValueEqual(batch.usesBatchPush(i), i != 1, "two batch runs around special boat push");
                 }
             }
             List<State> states = new ArrayList<>();
             OBSERVER.set(() -> snapshot(entities, states));
             try {
-                ((LivingEntityTestInvoker) source).entityCollisionOptimizer$invokePushEntities();
+                ((LivingEntityTestInvoker) source).eco$invokePushEntities();
             } finally {
                 OBSERVER.remove();
             }
@@ -66,7 +68,9 @@ public final class PushRunBoundaryParity {
     }
 
     private static void snapshot(List<Entity> entities, List<State> states) {
-        for (Entity entity : entities) states.add(new State(((EntityVelocityAccessor) entity).eco$rawVelocity(), entity.needsSync));
+        for (Entity entity : entities) {
+            states.add(new State(((EntityVelocityAccessor) entity).eco$rawVelocity(), entity.needsSync));
+        }
     }
 
     private record State(Vec3 velocity, boolean sync) {}

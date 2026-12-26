@@ -6,8 +6,8 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityVelocityAccessor;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,10 +22,10 @@ final class PersistentBodyParity {
                         new Vec3(4.5 + (i % 5) * .025, 1, 4.5 + (i / 5) * .025)));
                 for (int phase = 0; phase < 12; phase++) {
                     LivingEntity source = entities.get(phase % count);
-                    if (phase % 3 == 0) CollisionFrame.begin(helper.getLevel());
-                    try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
+                    try (var batch = CollisionAccess.of(source).collectPushable(
+                        source, null, Team.CollisionRule.ALWAYS)) {
                         helper.assertValueEqual(batch.size(), count - 1, "persistent group candidates");
-                        // Changes AFTER collection must be read when the native task actually executes.
+                        // Changes AFTER collection must be read when the push run actually executes.
                         for (int i = 0; i < count; i++) {
                             Entity entity = entities.get(i);
                             if (phase % 4 == 0) entity.setDeltaMovement(new Vec3(i * .015, -0.0, phase * -.01));
@@ -40,10 +40,10 @@ final class PersistentBodyParity {
                         for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
                         List<State> expected = snapshot(entities);
                         restore(entities, before);
-                        batch.applyNativeRun(source, 0, batch.size());
+                        batch.applyPushRun(source, 0, batch.size());
                         List<State> actual = snapshot(entities);
                         for (int i = 0; i < count; i++) {
-                            NativeImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity,
+                            ImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity,
                                     "persistent n=" + count + " phase=" + phase + " body=" + i);
                             helper.assertValueEqual(actual.get(i).sync, expected.get(i).sync, "persistent immediate sync");
                         }

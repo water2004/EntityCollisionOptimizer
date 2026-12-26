@@ -6,7 +6,6 @@ import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,8 +41,7 @@ final class CollisionCrammingParity {
             VanillaReference.pushEntities(vanillaSource);
 
             acceleratedSource.getRandom().setSeed(seed);
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             helper.assertValueEqual(
                     acceleratedSource.getHealth(),
@@ -59,7 +57,6 @@ final class CollisionCrammingParity {
             for (Zombie entity : entities) {
                 entity.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 
@@ -97,8 +94,7 @@ final class CollisionCrammingParity {
             VanillaReference.pushEntities(vanillaSource);
 
             acceleratedSource.getRandom().setSeed(seed);
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             helper.assertValueEqual(
                     acceleratedSource.getHealth(),
@@ -115,7 +111,6 @@ final class CollisionCrammingParity {
             for (Zombie entity : entities) {
                 entity.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 
@@ -151,8 +146,7 @@ final class CollisionCrammingParity {
 
             zeroVelocities(entities);
             acceleratedSource.getRandom().setSeed(seed);
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             helper.assertValueEqual(
                     acceleratedSource.getHealth(),
@@ -174,7 +168,6 @@ final class CollisionCrammingParity {
             for (Zombie entity : entities) {
                 entity.discard();
             }
-            CollisionFrame.end(level);
         }
     }
 }

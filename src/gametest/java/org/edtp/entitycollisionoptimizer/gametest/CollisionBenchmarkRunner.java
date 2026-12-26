@@ -4,10 +4,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
-import java.util.ArrayList;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +15,7 @@ import java.util.Locale;
 public final class CollisionBenchmarkRunner {
     static final int DURATION_TICKS = 200;
     // GameTest clocks include time spent waiting for the other serial scenarios.
-    static final int SUITE_MAX_TICKS = 6000;
+    static final int SUITE_MAX_TICKS = 10000;
     private static BenchmarkRun activeRun;
     private static final ArrayDeque<BenchmarkRun> pending = new ArrayDeque<>();
 
@@ -144,7 +143,6 @@ public final class CollisionBenchmarkRunner {
         private void cleanup() {
             MovementScanDiagnostics.finish();
             chamber.cleanup();
-            CollisionFrame.end(helper.getLevel());
         }
     }
 }

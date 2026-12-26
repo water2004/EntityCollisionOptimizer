@@ -12,6 +12,7 @@ public abstract class SingleCellShapeMixin implements SingleCellShape {
 
     @Override public boolean eco$isSingleCell() {
         // In particular, do not treat aligned-cuboid subclasses' internal planes as one cell.
-        return getClass().getName().equals("net.caffeinemc.mods.lithium.common.shapes.VoxelShapeSimpleCube") && !isEmpty();
+        return getClass().getName().equals("net.caffeinemc.mods.lithium.common.shapes.VoxelShapeSimpleCube")
+            && !isEmpty();
     }
 }

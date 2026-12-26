@@ -10,7 +10,6 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.List;
 import java.util.UUID;
@@ -90,17 +89,15 @@ final class CollisionTransitionParity {
             initialState.apply(level, vanillaTarget);
             initialState.apply(level, acceleratedTarget);
 
-            CollisionFrame.end(level);
             VanillaReference.pushEntities(vanillaSource);
             transition.apply(level, vanillaTarget);
             zeroVelocities(List.of(vanillaSource, vanillaTarget));
             VanillaReference.pushEntities(vanillaSource);
 
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
             transition.apply(level, acceleratedTarget);
             zeroVelocities(List.of(acceleratedSource, acceleratedTarget));
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             assertEntityOutcomeMatches(helper, vanillaSource, acceleratedSource, scenario + " source");
             assertEntityOutcomeMatches(helper, vanillaTarget, acceleratedTarget, scenario + " target");
@@ -111,7 +108,6 @@ final class CollisionTransitionParity {
             vanillaTarget.discard();
             acceleratedSource.discard();
             acceleratedTarget.discard();
-            CollisionFrame.end(level);
         }
     }
 
@@ -147,7 +143,6 @@ final class CollisionTransitionParity {
                     initiallyBlocked ? acceleratedBlocked : acceleratedAllowed
             );
 
-            CollisionFrame.end(level);
             VanillaReference.pushEntities(vanillaSource);
             scoreboard.addPlayerToTeam(
                     vanillaTarget.getScoreboardName(),
@@ -156,14 +151,13 @@ final class CollisionTransitionParity {
             zeroVelocities(List.of(vanillaSource, vanillaTarget));
             VanillaReference.pushEntities(vanillaSource);
 
-            CollisionFrame.begin(level);
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
             scoreboard.addPlayerToTeam(
                     acceleratedTarget.getScoreboardName(),
                     initiallyBlocked ? acceleratedAllowed : acceleratedBlocked
             );
             zeroVelocities(List.of(acceleratedSource, acceleratedTarget));
-            ((LivingEntityTestInvoker) acceleratedSource).entityCollisionOptimizer$invokePushEntities();
+            ((LivingEntityTestInvoker) acceleratedSource).eco$invokePushEntities();
 
             String scenario = initiallyBlocked ? "team never -> always" : "team always -> never";
             assertEntityOutcomeMatches(helper, vanillaSource, acceleratedSource, scenario + " source");
@@ -177,7 +171,6 @@ final class CollisionTransitionParity {
             scoreboard.removePlayerTeam(vanillaBlocked);
             scoreboard.removePlayerTeam(acceleratedAllowed);
             scoreboard.removePlayerTeam(acceleratedBlocked);
-            CollisionFrame.end(level);
         }
     }
 

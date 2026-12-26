@@ -27,12 +27,12 @@ public abstract class OwnedMovementScanMixin {
 
     @WrapMethod(method = "step")
     private static Vec3 eco$step(Entity entity, Vec3 requested, AABB bounds, Vec3 clipped,
-            int[] hardIds, float maxStep, boolean landed, MovementColliders shapes, Operation<Vec3> original) {
+            Entity[] hardEntities, float maxStep, boolean landed, MovementColliders shapes, Operation<Vec3> original) {
         var probe = MovementScanDiagnostics.current();
         boolean previousStep = probe != null && probe.step;
         if (probe != null) probe.enteringStep();
         try {
-            return original.call(entity, requested, bounds, clipped, hardIds, maxStep, landed, shapes);
+            return original.call(entity, requested, bounds, clipped, hardEntities, maxStep, landed, shapes);
         } finally {
             if (probe != null) probe.step = previousStep;
         }

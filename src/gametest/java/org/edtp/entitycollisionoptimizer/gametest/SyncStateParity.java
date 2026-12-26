@@ -13,8 +13,8 @@ import net.minecraft.world.entity.UpdateInterval;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityBodyTestAccess;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +25,7 @@ final class SyncStateParity {
     static void verify(GameTestHelper helper) {
         for (int count : new int[]{2, 8, 20}) {
             List<State> expected = run(helper, count, false), actual = run(helper, count, true);
-            helper.assertValueEqual(actual, expected, "native sync/tracker sequence, entities=" + count);
+            helper.assertValueEqual(actual, expected, "bound sync/tracker sequence, entities=" + count);
         }
         EntityCollisionOptimizer.LOGGER.info(
                 "ECO_SYNC_STATE_PARITY entity_counts=2,8,20 phases=4 real_server_tracker=true result=passed");
@@ -51,17 +51,16 @@ final class SyncStateParity {
             }
             var source = entities.getFirst();
             List<State> states = new ArrayList<>();
-            CollisionFrame.begin(helper.getLevel());
-            try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
-                helper.assertValueEqual(batch.size(), count - 1, "sync fixture native candidates");
+            try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
+                helper.assertValueEqual(batch.size(), count - 1, "sync fixture candidates");
                 for (int phase = 0; phase < 4; phase++) {
                     for (int run = 0; run < 3; run++) {
-                        if (enabled) batch.applyNativeRun(source, 0, batch.size());
+                        if (enabled) batch.applyPushRun(source, 0, batch.size());
                         else for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
                     }
                     for (int i = 0; i < count; i++) {
                         Entity entity = entities.get(i);
-                        if (enabled) helper.assertTrue(!physicalSync(entity), "no Java sync publication");
+                        helper.assertTrue(entity.needsSync, "push immediately marks the original sync field");
                         if (phase == 1) entity.push(.125, 0, -.25); // Java also writes the same authority.
                         if (phase == 2) entity.needsSync = false; // Explicit consumption suppresses this update.
                         helper.assertValueEqual(((EntityBodyTestAccess) entity).eco$rawNeedsSync(), entity.needsSync,
@@ -71,7 +70,7 @@ final class SyncStateParity {
                             ((EntityBodyTestAccess) entity).eco$rawNeedsSync(true);
                         }
                         boolean before = entity.needsSync;
-                        trackers.get(i).sendChanges(); // FIRST velocity observer after the native run.
+                        trackers.get(i).sendChanges(); // FIRST velocity observer after the push run.
                         helper.assertTrue(!entity.needsSync, "server tracker consumes sync immediately");
                         states.add(new State(before, entity.needsSync, entity.getDeltaMovement(),
                                 trackers.get(i).getLastSentMovement(), List.copyOf(sinks.get(i).packets)));
@@ -81,16 +80,11 @@ final class SyncStateParity {
                         helper.assertTrue(sinks.get(i).packets.isEmpty(), "no duplicate network publication");
                     }
                 }
-                if (enabled) batch.applyNativeRun(source, 0, batch.size());
+                if (enabled) batch.applyPushRun(source, 0, batch.size());
                 else for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
             }
             return states;
         }
-    }
-
-    private static boolean physicalSync(Entity entity) {
-        try { return Entity.class.getField("needsSync").getBoolean(entity); }
-        catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
     }
 
     private record State(boolean before, boolean after, Vec3 velocity, Vec3 tracked, List<Sent> packets) {}

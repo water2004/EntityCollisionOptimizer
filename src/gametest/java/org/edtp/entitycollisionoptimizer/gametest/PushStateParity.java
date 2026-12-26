@@ -8,9 +8,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushBatch;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityBodyTestAccess;
-import org.edtp.entitycollisionoptimizer.natives.CollisionFrame;
-import org.edtp.entitycollisionoptimizer.natives.PushBatch;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,10 +32,9 @@ final class PushStateParity {
             // Roots are outside the query. Only an ancestor changes when the two branches join.
             Entity firstRoot = scene.spawn(EntityTypes.OAK_BOAT, new Vec3(10, 1, 4));
             Entity secondRoot = scene.spawn(EntityTypes.OAK_BOAT, new Vec3(11, 1, 4));
-            CollisionFrame.begin(helper.getLevel());
-            try (var batch = CollisionFrame.collectPushable(source, null, Team.CollisionRule.ALWAYS, true)) {
+            try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
                 helper.assertValueEqual(batch.size(), count - 1, "state fixture candidate count");
-                for (int i = 0; i < batch.size(); i++) helper.assertTrue(batch.usesNativePush(i), "native guard path");
+                for (int i = 0; i < batch.size(); i++) helper.assertTrue(batch.usesBatchPush(i), "batch guard path");
                 assertRun(helper, entities, batch, "warm cache");
                 target.noPhysics = true;
                 assertRun(helper, entities, batch, "target noPhysics on");
@@ -104,9 +103,9 @@ final class PushStateParity {
         boolean[] sync = new boolean[entities.size()];
         for (int i = 0; i < sync.length; i++) sync[i] = entities.get(i).needsSync;
         reset(entities);
-        batch.applyNativeRun(entities.getFirst(), 0, batch.size());
+        batch.applyPushRun(entities.getFirst(), 0, batch.size());
         for (int i = 0; i < entities.size(); i++) {
-            NativeImpulseParity.exact(helper, entities.get(i).getDeltaMovement(), expected[i], label + " body=" + i);
+            ImpulseParity.exact(helper, entities.get(i).getDeltaMovement(), expected[i], label + " body=" + i);
             helper.assertValueEqual(entities.get(i).needsSync, sync[i], label + " sync=" + i);
         }
     }

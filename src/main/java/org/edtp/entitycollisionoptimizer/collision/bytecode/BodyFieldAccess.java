@@ -5,6 +5,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.spongepowered.asm.service.MixinService;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -20,23 +21,22 @@ public final class BodyFieldAccess {
         for (var method : node.methods) {
             // Do not rewrite the storage primitives themselves.
             if (entityClass && (method.name.equals("eco$readVelocity") || method.name.equals("eco$writeVelocity")
-                    || method.name.equals("eco$readNeedsSync") || method.name.equals("eco$writeNeedsSync")
                     || method.name.equals("eco$writeNoPhysics") || method.name.equals("eco$writePosition")
                     || method.name.equals("eco$detachBody"))) continue;
             for (var instruction : method.instructions.toArray()) {
                 if (!(instruction instanceof FieldInsnNode field)) continue;
                 boolean read = field.getOpcode() == Opcodes.GETFIELD;
-                boolean velocity = field.owner.equals(ENTITY) && field.name.equals("deltaMovement") && field.desc.equals(VECTOR);
-                boolean position = !read && field.owner.equals(ENTITY) && field.name.equals("position") && field.desc.equals(VECTOR);
-                boolean sync = field.name.equals("needsSync") && field.desc.equals("Z");
+                boolean entityVector = field.owner.equals(ENTITY) && field.desc.equals(VECTOR);
+                boolean velocity = entityVector && field.name.equals("deltaMovement");
+                boolean position = !read && entityVector && field.name.equals("position");
                 boolean physics = !read && field.name.equals("noPhysics") && field.desc.equals("Z");
-                if (!velocity && !position && !((sync || physics) && isEntity(field.owner, node))) continue;
+                if (!velocity && !position && !(physics && isEntity(field.owner, node))) continue;
                 if (!read && field.getOpcode() != Opcodes.PUTFIELD) {
                     throw new IllegalStateException("Unexpected collision body field opcode");
                 }
                 String name = velocity ? (read ? "eco$readVelocity" : "eco$writeVelocity")
                         : position ? "eco$writePosition"
-                        : sync ? (read ? "eco$readNeedsSync" : "eco$writeNeedsSync") : "eco$writeNoPhysics";
+                        : "eco$writeNoPhysics";
                 method.instructions.set(field, new MethodInsnNode(Opcodes.INVOKEINTERFACE, ACCESS,
                         name, read ? "()" + field.desc : "(" + field.desc + ")V", true));
             }
