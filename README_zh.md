@@ -16,16 +16,16 @@
 
 刷怪塔、运输系统等装置可能让大量实体挤在一起，服务器每 tick 都要花时间判断哪些实体相交、如何推挤和移动。ECO 专门优化这部分计算。如果服务器主要受生物 AI、寻路或区块生成影响，改善可能有限。
 
-## 与 Lithium 搭配使用时的性能
+## 密集碰撞性能
 
-在 Minecraft 26.3 的 GameTest 中，将 **1,500 只僵尸集中在 1 × 1 的围栏内**，单装 Lithium 时每 tick 耗时中位数为 **394.1 ms**，加装 ECO 后为 **34.5 ms**。图中虚线表示维持 20 TPS 时每 tick 的 50 ms 预算。
+在 Minecraft 26.3 的 GameTest 中，将 **1,500 只僵尸集中在 1 × 1 的围栏内**，原版的每 tick 耗时中位数为 **672.4 ms**，单装 Lithium 为 **394.1 ms**，同时安装 Lithium 和 ECO 为 **34.5 ms**。图中虚线表示维持 20 TPS 时每 tick 的 50 ms 预算。
 
-![100 至 1,500 只僵尸的服务端 tick 耗时中位数。单装 Lithium 在 700 只时超过 50 MSPT，Lithium 加 ECO 在所有实测档位均低于 50 MSPT。](docs/images/comparison/mspt-vs-entity-zh.png)
+![原版在 500 只僵尸时首次超过 50 MSPT，单装 Lithium 在 700 只时首次超过。Lithium 与 ECO 同时安装时，所有实测档位均低于 50 MSPT。](docs/images/comparison/mspt-vs-entity-zh.png)
 
 <details>
 <summary>测试条件与数据</summary>
 
-两组测试在同一台机器上运行，均使用 Minecraft 26.3、Fabric Loader 0.19.5、Fabric API 0.161.0、Lithium 0.26.2 和 Microsoft OpenJDK 25.0.2。第二组加装了 ECO 的 Java 版本（提交 `7544e36`）。
+三组测试在同一台机器上运行，均使用 Minecraft 26.3、Fabric Loader 0.19.5、Fabric API 0.161.0 和 Microsoft OpenJDK 25.0.2。原版基线仅加载 GameTest 所需组件，另外两组分别加装 Lithium 0.26.2，以及 Lithium 0.26.2 和 ECO 的 Java 版本（提交 `7544e36`）。
 
 每组从 100 只僵尸开始，每次增加 100 只，直至 1,500 只。保留生物 AI 和推挤，关闭挤压伤害以维持数量。首档预热 200 tick，此后每档预热 40 tick，再记录连续 80 tick 的服务端耗时。阴影表示第 25 至第 75 百分位。
 
