@@ -8,9 +8,7 @@ This guide covers development and project standards for collaborators and pull r
 
 ### Build and test
 
-The project uses Java 25 and C++20. The current multi-platform native build runs on Windows through the repository's toolchain wrappers.
-
-Java sources live under `src/main/java`, native implementation under `native/src`, and public native ABI declarations under `native/include/eco`.
+Use JDK 25. Under `src/main/java`, `collision/entity` handles entity indexing and pushing, `collision/blocks` handles block scans and movement, and `adaptors` contains mod integrations.
 
 ```powershell
 .\gradlew.bat build
@@ -26,7 +24,7 @@ Enable one test suite per Gradle invocation. Benchmarks are available through `-
 
 Profiling is useful when investigating performance problems or evaluating changes to hot paths. It is not required for every contribution.
 
-Use an optimized build with debug symbols (`-PnativeSymbols`), rather than a Debug build. Preserve the matching binaries and symbols for later analysis. Keep normal JIT compilation, inlining and floating-point settings unchanged.
+Keep normal JIT compilation, inlining and floating-point settings. When inspecting the JVM or native code from other mods, use optimized binaries with matching debug symbols and keep them with the capture.
 
 JFR is useful for Java call paths, allocation and runtime events. On Windows, WPR or xperf can capture CPU samples, with WPA providing interactive inspection. `llvm-addr2line` can help resolve native addresses against matching symbols.
 
@@ -45,7 +43,7 @@ The project optimizes entity collisions while preserving vanilla behavior. Contr
 Vanilla behavior is the reference, including details that may appear incidental to an optimization. Compatibility must be evaluated through the paths affected by a change, not inferred from a successful build or benchmark.
 
 - Preserve candidate membership and order, callback timing, movement results and floating-point semantics.
-- Keep native exports, FFM bindings and shared-memory layouts consistent. C++ exceptions must not cross the C ABI.
+- Keep state with its owner. Levels own indexes, entities publish changes, and push batches hold their candidate rows until close.
 - Check relevant entity lifecycle and callback interactions when changing behavior shared with other mods.
 
 ### Keep the implementation explicit

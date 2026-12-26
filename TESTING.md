@@ -9,7 +9,7 @@ benchmarks separate. Each Gradle invocation enables exactly one suite.
 .\gradlew.bat runGameTest -PunitTest
 ```
 
-These tests load Entity Collision Optimizer and exercise focused algorithms, native-memory
+These tests load Entity Collision Optimizer and exercise focused algorithms, body-table
 contracts, edge cases, and deterministic interaction fixtures. They may call test invokers,
 inspect optimizer state, or compare an optimized operation with a small vanilla oracle in the
 same process. Failures should identify the violated contract precisely.
@@ -25,16 +25,16 @@ contexts, palette updates and first-hit termination; with Lithium present they a
 bridge and verify that hard-entity, world-border and liquid checks remain the caller's responsibility.
 
 Shared index publications cover ordered bounds/section/metadata updates, all query boundaries,
-removal and ID reuse, bounded-buffer draining without queries, and per-level isolation. Metadata
+removal and ID reuse, coalesced updates between queries, and per-level isolation. Metadata
 callback reentry is covered separately by `metadataReentryContract`.
 
 Untyped entity queries use independent section traversal as the oracle. Ordinary typed class
 queries inspect existing collections until the first matching section: empty queries stop,
-selective queries retain Java traversal, and dense queries use one native batch. This is a
+selective queries retain Java traversal, and dense queries use one index scan. This is a
 query-plan estimate, not a guarantee about the remaining sections. Exact/custom tests stay in
 Java. Contracts cover subclasses, custom filters, order, nested queries, selective/empty dispatch,
-Java cross-section abort and native callback limits. Native probes detect omissions/reordering;
-typed expectations use fixture classes and untyped section order, not the same typed path.
+cross-section abort and indexed callback limits. Index probes detect omissions and reordering.
+Typed expectations use fixture classes and untyped section order, not the same typed path.
 
 Block-mask cursor contracts use an independent per-block halo oracle, including negative
 coordinates, missing sections, nested scans and live palette changes between candidates.
@@ -50,9 +50,13 @@ Numeric block/bounds colliders also cover mixed candidate order, storage growth/
 step-height planes; subdivided and custom shapes retain the general voxel path.
 Movement publication, nested callbacks, support short-circuiting and step attempts retain separate coverage.
 Body-slot checks cover owner-qualified reuse, nested-lease retirement cancellation and recycled slots.
-Spatial-to-body associations also cover ownership transfer, index growth and native-ID reuse during a lease.
-Batch ownership checks cover frame-serialized release, deferred retirement, pool reuse and native
+Spatial-to-body associations also cover ownership transfer, index growth and slot reuse during a lease.
+Batch ownership checks cover index-serialized release, deferred retirement, pool reuse and batch
 execution after another lease grows the table. These contracts do not establish Async compatibility.
+Serial body-access checks cover blocked readers during table growth, first binding against
+raw-field writes and concurrent transfers. Test probes verify index and body ownership.
+Sync flag checks cover growth, detachment and slot reuse while body access is held.
+Query callback snapshots retain entity identity through ID reuse and query scratch reuse.
 
 ## Cross-process integration GameTests
 
@@ -81,8 +85,12 @@ under `vanilla-gametest/src/main/resources`.
 Benchmarks measure workloads and validate only the benchmark fixture itself. They are not counted
 as correctness tests and use the entrypoint manifest under `src/benchmarkTest`.
 
-The workloads are falling zombies, an elder-guardian void pipe, unpushable climbing zombies,
-and tamed cats/wolves in separate pens. The pet workload uses 512 cats and 512 wolves in 32
+Minecraft 26.3's GameTest server selects `minecraft:flat_all_dimensions`, so the world-preset
+override uses `flat_all_dimensions.json` to include the empty-layer `benchmark_void` dimension.
+Minecraft 26.1 and 26.2 select `minecraft:flat` and use `flat.json`.
+
+The workloads cover falling zombies, an elder-guardian void pipe, unpushable climbing zombies,
+tamed cats and wolves in separate pens, and mixed boat and piglin collisions. The pet workload uses 512 cats and 512 wolves in 32
 stone pens for 1000 ticks. Pets retain normal AI/gravity and are ordered to sit; invulnerability
 keeps the population fixed. Half inherit a connected survival owner's `ALWAYS` team and half
 have a UUID-only offline owner. This exercises spatially local derived-team resolution through
