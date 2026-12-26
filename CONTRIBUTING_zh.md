@@ -8,9 +8,7 @@
 
 ### 构建与测试
 
-项目使用 Java 25 和 C++20。目前的多平台 native 构建通过仓库提供的工具链包装脚本在 Windows 上运行。
-
-Java 源码位于 `src/main/java`，native 实现位于 `native/src`，对外 native ABI 声明位于 `native/include/eco`。
+项目使用 JDK 25。主代码位于 `src/main/java`。实体索引和推动位于 `collision/entity`，方块扫描和移动位于 `collision/blocks`，模组适配位于 `adaptors`。
 
 ```powershell
 .\gradlew.bat build
@@ -26,7 +24,7 @@ Java 源码位于 `src/main/java`，native 实现位于 `native/src`，对外 na
 
 性能探测适用于调查性能问题或评估热点路径的改动，并非每次贡献都需要进行。
 
-使用带调试符号的优化构建（`-PnativeSymbols`），而不是 Debug 构建。保留与采样对应的二进制和符号文件，以便后续分析。保持正常的 JIT 编译、内联和浮点设置，不要为了方便分析而改变这些行为。
+保留正常的 JIT 编译、内联和浮点设置。分析 JVM 或其他模组的原生代码时，使用带调试符号的优化构建，并保留采样对应的二进制和符号文件。
 
 JFR 适合观察 Java 调用路径、内存分配和运行时事件。在 Windows 上，可以用 WPR 或 xperf 采集 CPU 样本，通过 WPA 交互查看；`llvm-addr2line` 可用于根据匹配的符号文件解析 native 地址。
 
@@ -45,7 +43,7 @@ JFR 适合观察 Java 调用路径、内存分配和运行时事件。在 Window
 原版行为是参照，包括那些看似与优化无关的细节。兼容性应通过改动影响的实际路径验证，不能由构建成功或 benchmark 通过推断。
 
 - 保持候选集合及其顺序、回调时机、移动结果和浮点语义。
-- 保持 native 导出、FFM 绑定和共享内存布局一致。C++ 异常不得跨越 C ABI。
+- 按生命周期归属状态。维度管理实体索引，实体发布变更，批次在归还前持有候选行。
 - 修改与其他模组交互的行为时，检查相关实体生命周期和回调交互。
 
 ### 让实现明确表达职责
