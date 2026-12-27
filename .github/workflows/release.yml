@@ -2,8 +2,15 @@ name: Release
 
 on:
   push:
-    tags: [ "v*" ]
-  workflow_dispatch:
+    tags:
+      # Shared stable and alpha releases.
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+'
+      # Version branches can target a Minecraft series or a patch release.
+      - 'v[0-9]+.[0-9]+.[0-9]+\+mc[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+\+mc[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-mc[0-9]+.[0-9]+-alpha.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-mc[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+'
 
 permissions:
   contents: read
@@ -14,7 +21,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref_type == 'tag'
+    if: github.event.deleted == false
     name: Build, test and publish
     runs-on: windows-2025
     timeout-minutes: 60
