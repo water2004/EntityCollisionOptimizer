@@ -32,7 +32,8 @@ final class SectionMembers {
     int size, excludedCount;
     private long blockRevision;
     long teamRevision;
-    private SectionMasks masks;
+    // General queries reuse existing spatial bins without building them or consulting push eligibility.
+    SectionMasks masks;
     // Type eligibility is fixed at insertion. Spectator and collision predicates are read live.
     private final IntArrayList hardIndices = new IntArrayList();
     EntityQuery reader;
