@@ -6,6 +6,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.entity.EntitySectionStorage;
@@ -13,7 +14,9 @@ import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.entity.Visibility;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Team.CollisionRule;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
+import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.collision.entity.EntityQueryProbe;
 
 import java.util.ArrayList;
@@ -71,7 +74,15 @@ final class EntityQueryParity {
             // The fault probe and reference scope must both be restored before other tests run.
             helper.assertTrue(!VanillaReference.active(), "reference query scope must not leak");
             assertMatches(helper, trace(level, query, fixtures.getFirst()), expected);
-            verifyLiveBounds(helper, fixtures.get(1), fixtures.get(4));
+            // Keep both movers in the first group, away from the other fixtures.
+            Entity first = fixtures.get(1), later = fixtures.get(4);
+            var section = SectionPos.of(first);
+            int z = section.minBlockZ() + (first.getZ() < section.minBlockZ() + 8 ? 12 : 4);
+            first.setPos(section.minBlockX() + 8, section.minBlockY() + 8, z);
+            verifyLiveBounds(helper, first, later, false);
+            verifyMaskBoundary(helper, fixtures, padding);
+            verifyLiveBounds(helper, first, later, true);
+            verifyNestedAbort(helper, padding);
             EntityCollisionOptimizer.LOGGER.info(
                     "ECO_ENTITY_QUERY_PARITY entities={} typed_hybrid=true reentrant=true mutations=6 result=passed",
                     actual.all.size()
@@ -82,18 +93,58 @@ final class EntityQueryParity {
         }
     }
 
-    private static void verifyLiveBounds(GameTestHelper helper, Entity first, Entity later) {
-        // Stay inside the padded section. Moving a member must not change section order.
-        var section = SectionPos.of(first);
-        int z = section.minBlockZ() + (first.getZ() < section.minBlockZ() + 8 ? 12 : 4);
-        Vec3 inside = new Vec3(section.minBlockX() + 8, section.minBlockY() + 8, z);
+    private static void verifyMaskBoundary(GameTestHelper helper, List<Entity> fixtures, List<Entity> padding) {
+        var level = helper.getLevel();
+        AABB box = padding.getFirst().getBoundingBox();
+        var pushable = CollisionAccess.of(level).getPushableEntities(null, box, null, CollisionRule.ALWAYS);
+        helper.assertTrue(pushable.isEmpty(), "the push query excludes all padding armor stands");
+        var expected = VanillaReference.call(() -> level.getEntities(ALL, box, entity -> true));
+        assertTraversal(helper, expected, padding, "armor stands retain insertion order");
+        assertTraversal(helper, level.getEntities(ALL, box, entity -> true), expected,
+                "spatial queries include non-pushable members in both groups");
+
+        // A hit in the interior of all three ranges needs no exact bounds check.
+        Entity first = fixtures.get(1);
+        AABB wide = first.getBoundingBox().inflate(2);
+        List<Entity> one = new ArrayList<>();
+        try (var probe = new EntityQueryProbe()) {
+            level.getEntities(ALL, wide, entity -> true, one, 1);
+            helper.assertValueEqual(one, List.of(first), "stop on the first interior hit");
+            helper.assertValueEqual(probe.calls(), 1, "the index serves the interior query");
+            helper.assertValueEqual(probe.intersections(), 0, "the mask proves the first intersection");
+        }
+
+        // The fixtures precede the stands in this section but lie outside the box.
+        var section = SectionPos.of(padding.getFirst());
+        int limit = Long.SIZE - (int) fixtures.stream().filter(e -> SectionPos.of(e).equals(section)).count();
+        helper.assertTrue(limit > 0 && limit < padding.size(), "the query must span two groups");
+        List<Entity> visited = new ArrayList<>(), limited = new ArrayList<>();
+        level.getEntities(ALL, box, visited::add, limited, limit);
+        assertTraversal(helper, visited, expected.subList(0, limit), "abort before callbacks in the second group");
+        assertTraversal(helper, limited, visited, "limited query returns exactly the visited prefix");
+
+        var appended = EntityTypes.ARMOR_STAND.create(level, EntitySpawnReason.COMMAND);
+        appended.setPos(padding.getFirst().position());
+        padding.add(appended);
+        var original = level.getEntities(ALL, box, entity -> {
+            if (entity == padding.getFirst()) level.addFreshEntity(appended);
+            return true;
+        });
+        assertTraversal(helper, original, expected, "a new member in the last group waits for the next query");
+        assertTraversal(helper, level.getEntities(ALL, box, entity -> true), padding, "next query includes the append");
+    }
+
+    private static void verifyLiveBounds(GameTestHelper helper, Entity first, Entity later, boolean masked) {
+        Vec3 inside = first.position();
         Vec3 outside = inside.add(3, 0, 0);
-        first.setPos(inside);
         AABB box = first.getBoundingBox().inflate(.05);
         Vec3 center = first.getBoundingBox().getCenter();
         var level = helper.getLevel();
         for (boolean typed : new boolean[]{false, true}) {
             later.setPos(outside);
+            Vec3 face = new Vec3(first.getBoundingBox().maxX, center.y, center.z);
+            helper.assertTrue(query(level, typed, new AABB(face, face), entity -> true).isEmpty(),
+                    "a point touching the entity face does not intersect");
             for (AABB thin : List.of(new AABB(center, center),
                     new AABB(center.add(0, -.1, -.1), center.add(0, .1, .1)),
                     new AABB(center.add(0, 0, -.1), center.add(0, 0, .1)))) {
@@ -107,8 +158,16 @@ final class EntityQueryParity {
             for (boolean enter : new boolean[]{false, true}) {
                 Vec3 start = enter ? outside : inside;
                 Vec3 end = enter ? inside : outside;
+                boolean nested = masked && typed && enter;
                 Predicate<Entity> moveLater = entity -> {
-                    if (entity == first) later.setPos(end);
+                    if (entity == first) {
+                        later.setPos(end);
+                        if (nested) {
+                            var current = level.getEntities(ALL, box, candidate -> true);
+                            helper.assertValueEqual(current, List.of(first, later),
+                                    "nested query sees the new bounds before the outer query resumes");
+                        }
+                    }
                     return true;
                 };
                 later.setPos(start);
@@ -118,11 +177,37 @@ final class EntityQueryParity {
                 later.setPos(start);
                 try (var probe = new EntityQueryProbe()) {
                     helper.assertValueEqual(query(level, typed, box, moveLater), expected,
-                            "callback moves a later member, typed=" + typed + " enter=" + enter);
-                    helper.assertValueEqual(probe.calls(), 1, "callback scan must reach the dense index");
+                            "callback moves a later member, typed=" + typed + " enter=" + enter + " masked=" + masked);
+                    helper.assertValueEqual(probe.calls(), nested ? 2 : 1, "callback scans must reach the dense index");
                 }
             }
         }
+    }
+
+    private static void verifyNestedAbort(GameTestHelper helper, List<Entity> padding) {
+        var level = helper.getLevel();
+        Entity first = padding.getFirst(), second = padding.get(1);
+        Entity retired = padding.get(2), entering = padding.get(3);
+        AABB box = first.getBoundingBox();
+        entering.setPos(first.position().add(3, 0, 0));
+
+        // ECO retains both readers' unvisited identities on compaction, but checks bounds at each turn.
+        List<Entity> outer = new ArrayList<>(), inner = new ArrayList<>();
+        CollisionAccess.of(level).getEntities(box, AbortableIterationConsumer.forConsumer(entity -> {
+            outer.add(entity);
+            if (entity != first) return;
+            level.getEntities(ALL, box, candidate -> {
+                if (candidate == second) retired.discard();
+                if (candidate == retired) entering.setPos(first.position());
+                return true;
+            }, inner, 4);
+        }));
+        assertTraversal(helper, inner, padding.subList(0, 4), "nested query stops at the newly arrived member");
+        assertTraversal(helper, outer, padding, "inner abort preserves the outer traversal after compaction");
+
+        padding.remove(retired);
+        assertTraversal(helper, level.getEntities(ALL, box, entity -> true), padding,
+                "the next query sees current membership and bounds");
     }
 
     private static List<Entity> query(ServerLevel level, boolean typed, AABB box, Predicate<Entity> predicate) {
