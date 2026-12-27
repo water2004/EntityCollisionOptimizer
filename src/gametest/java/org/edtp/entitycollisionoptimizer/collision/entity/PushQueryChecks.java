@@ -16,6 +16,7 @@ import java.util.List;
 public final class PushQueryChecks {
     public static void verify(GameTestHelper helper) {
         maskedSections(helper);
+        refreshAcrossMaskBoundary(helper);
         denseSectionChanges(helper);
         var scoreboard = helper.getLevel().getScoreboard();
         PlayerTeam[] teams = {null, new PlayerTeam(scoreboard, "first"), new PlayerTeam(scoreboard, "second")};
@@ -96,6 +97,45 @@ public final class PushQueryChecks {
             }
             helper.assertValueEqual(IndexUpdateFixture.intersections(context, box, -1, false).size(),
                     321, "push filtering must not hide entities from geometry queries");
+        }
+    }
+
+    private static void refreshAcrossMaskBoundary(GameTestHelper helper) {
+        AABB box = new AABB(0, 0, 0, 1, 1, 1);
+        AABB inner = box.move(8, 0, 0);
+        for (boolean reenter : new boolean[]{false, true}) {
+            try (var context = new SpatialIndex()) {
+                for (int id = 0; id <= 66; id++) {
+                    IndexUpdateFixture.insert(context, id, id < 62 ? inner : box, 0, 0, 0);
+                    IndexUpdateFixture.metadata(context, id, true, false, null, CollisionRule.ALWAYS);
+                }
+                // Leave 62 and 66 ready. Member 63 must be skipped despite its cached ALWAYS rule.
+                for (int id = 63; id <= 65; id++) context.invalidatePushState(id);
+                List<Integer> refreshed = new ArrayList<>();
+                SpatialIndex.MetadataResolver resolve = (id, fields, epoch) -> {
+                    refreshed.add(id);
+                    helper.assertValueEqual(fields, SectionMembers.STATE_MISSING, "only push state is stale");
+                    if (reenter && id == 64) {
+                        var nested = context.queryPushable(inner, -1, null, CollisionRule.ALWAYS, false, 2,
+                                IndexUpdateFixture.RESOLVED);
+                        helper.assertTrue(nested != null && nested.size() == 62, "nested push targets");
+                    }
+                    context.updatePushState(id, id != 63, id == 64);
+                    return true;
+                };
+                var result = context.queryPushable(box, -1, null, CollisionRule.ALWAYS, true, 1, resolve);
+                if (reenter) {
+                    helper.assertTrue(result == null, "nested push invalidates the suspended scan");
+                    helper.assertValueEqual(refreshed, List.of(63, 64), "stop before refreshing the suffix");
+                    result = context.queryPushable(box, -1, null, CollisionRule.ALWAYS, true, 1, resolve);
+                }
+                helper.assertValueEqual(refreshed, List.of(63, 64, 65), "refresh each stale member once");
+                helper.assertTrue(result != null, "masked push scan completes");
+                List<Integer> actual = new ArrayList<>();
+                for (int i = 0; i < result.size(); i++) actual.add(result.get(i));
+                helper.assertValueEqual(actual, List.of(62, 64, 65, 66), "masked push order, reenter=" + reenter);
+                helper.assertValueEqual(result.nonPassengerCount(), 3, "only member 64 is a passenger");
+            }
         }
     }
 
