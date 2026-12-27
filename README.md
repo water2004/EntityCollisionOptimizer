@@ -10,7 +10,7 @@
 
 ---
 
-Entity Collision Optimizer (ECO) speeds up entity queries, pushing and movement collisions on Fabric servers. It preserves vanilla collision order and rules, including entity cramming. Connecting players do not need to install it.
+Entity Collision Optimizer (ECO) is a pure Java mod that speeds up entity queries, pushing and movement collisions on Fabric servers. It preserves vanilla collision order and rules, including entity cramming. Connecting players do not need to install it.
 
 ## Where ECO helps
 
@@ -25,7 +25,7 @@ In a Minecraft 26.3 GameTest with **1,500 zombies in a single block**, median ti
 <details>
 <summary>Test setup and measurements</summary>
 
-All three runs used Minecraft 26.3, Fabric Loader 0.19.5, Fabric API 0.161.0 and Microsoft OpenJDK 25.0.2 on the same machine. The Vanilla baseline loaded only the components needed for GameTest. The other two runs added Lithium 0.26.2, one with the Java build of ECO from commit `7544e36` and one without.
+All three runs used Minecraft 26.3, Fabric Loader 0.19.5, Fabric API 0.161.0 and Microsoft OpenJDK 25.0.2 on the same machine. The Vanilla baseline loaded only the components needed for GameTest. The other two runs added Lithium 0.26.2, one with ECO (commit `7544e36`) and one without.
 
 Each run started with 100 zombies in a 1 × 1 enclosure and added 100 at a time up to 1,500. AI and pushing stayed enabled. Cramming damage was disabled to keep the population stable. After 200 warm-up ticks at the first count and 40 at each later count, we measured 80 server ticks per point. Shading shows the 25th to 75th percentiles.
 
@@ -53,7 +53,7 @@ ECO processes consecutive vanilla pushes in batches. Each velocity change is vis
 1. Install Fabric Loader and Fabric API on the server.
 2. Download the JAR for your Minecraft version from [GitHub Releases](https://github.com/water2004/EntityCollisionOptimizer/releases) and place it in the server’s `mods` directory.
 
-The Java implementation needs no extra JVM flags or configuration. Run `/eco` to check the server. The Java build reports `Java SoA`.
+ECO requires no native libraries or extra JVM flags. After starting the server, run `/eco` and check for `Java SoA` to confirm that ECO loaded.
 
 ## Compatibility
 
