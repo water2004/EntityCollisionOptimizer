@@ -20,7 +20,7 @@ public final class PushBatch implements AutoCloseable {
         this.bodies = bodies;
     }
 
-    void prepare(QueryResult result, LivingEntity source, long revisionBeforeQuery) {
+    void prepare(PushQuery result, LivingEntity source, long revisionBeforeQuery) {
         synchronized (CollisionStateTable.ACCESS_LOCK) {
             size = result.size();
             nonPassengerCount = result.nonPassengerCount();
