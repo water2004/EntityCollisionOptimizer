@@ -67,14 +67,17 @@ Query callback snapshots retain entity identity through ID reuse and query scrat
 The `vanilla-gametest` project first runs the integration scenarios without Entity Collision
 Optimizer and records their traces. The root project then runs the same source with the mod and
 requires byte-for-byte equality. Integration scenarios use normal server ticks and public
-Minecraft/Fabric APIs; they must not import optimizer code or unit-test mixins.
+Minecraft/Fabric APIs. Keep optimizer imports and unit-test mixins out of these scenarios.
 
 Each scenario owns a fixed, non-overlapping arena, restores it after completion, and writes a
-separate trace through `CrossProcessTrace`. Add its public GameTest class to both integration
-manifests.
+separate trace through `CrossProcessTrace`.
 
-Sources and the optimized manifest live under `src/integrationTest`; the vanilla manifest lives
-under `vanilla-gametest/src/main/resources`.
+The chunk-load scenario observes 24 ticks across entity-ticking, block-ticking and loaded-only
+chunks. Its trace covers movement, collisions and activation at chunk boundaries, plus round
+trips between dimensions with absolute, retained and rotated momentum.
+
+Both runs use `src/integrationTest/java` and `src/integrationTestShared/resources`. Register the
+scenario in `src/integrationTest/resources` and `vanilla-gametest/src/main/resources`.
 
 ## Performance benchmarks
 
