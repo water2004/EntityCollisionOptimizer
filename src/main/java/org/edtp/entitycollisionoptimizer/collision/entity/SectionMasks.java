@@ -88,21 +88,41 @@ final class SectionMasks {
         }
     }
 
-    record Bins(int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {}
-
-    Bins bins(AABB box) {
-        return new Bins(bin(box.minX, originX), bin(box.maxX, originX),
-                WIDTH + bin(box.minY, originY), WIDTH + bin(box.maxY, originY),
-                2 * WIDTH + bin(box.minZ, originZ), 2 * WIDTH + bin(box.maxZ, originZ));
+    boolean scanPushable(SectionMembers section, AABB box, PushQuery query) {
+        int minX = bin(box.minX, originX), maxX = bin(box.maxX, originX);
+        int minY = WIDTH + bin(box.minY, originY), maxY = WIDTH + bin(box.maxY, originY);
+        int minZ = 2 * WIDTH + bin(box.minZ, originZ), maxZ = 2 * WIDTH + bin(box.maxZ, originZ);
+        int group = 0;
+        long hits = 0;
+        while (group < section.size) {
+            hits = scanReady(section, query, group, hits, minX, maxX, minY, maxY, minZ, maxZ);
+            if (hits == 0) return true;
+            group = query.staleMember & -Long.SIZE;
+            hits &= hits - 1;
+            if (hits == 0) group += Long.SIZE;
+            if (!query.refreshAndCollect(section)) return false;
+        }
+        return true;
     }
 
-    long candidates(int group, Bins bins) {
-        int base = offset(group);
-        long hits = words[base + ACTIVE];
-        if (hits == 0) return 0;
-        hits &= range(base + bins.minY, base + bins.maxY);
-        if (hits == 0) return 0;
-        return hits & range(base + bins.minX, base + bins.maxX) & range(base + bins.minZ, base + bins.maxZ);
+    // Return the remaining bits with the stale member first, or zero when the section is done.
+    private long scanReady(SectionMembers section, PushQuery query, int group, long hits,
+        int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
+        for (int base = offset(group); group < section.size; group += Long.SIZE, base += STRIDE) {
+            if (hits == 0) {
+                hits = words[base + ACTIVE];
+                if (hits == 0) continue;
+                hits &= range(base + minY, base + maxY);
+                if (hits == 0) continue;
+                hits &= range(base + minX, base + maxX) & range(base + minZ, base + maxZ);
+            }
+            while (hits != 0) {
+                int member = group + Long.numberOfTrailingZeros(hits);
+                if (!query.tryCollect(section, member)) return hits;
+                hits &= hits - 1;
+            }
+        }
+        return 0;
     }
 
     private long range(int start, int end) {
