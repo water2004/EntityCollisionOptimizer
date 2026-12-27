@@ -26,17 +26,17 @@ Block-intersection contracts use vanilla's block iterator as the oracle. They co
 contexts, palette updates and first-hit termination; with Lithium present they also exercise its
 bridge and verify that hard-entity, world-border and liquid checks remain the caller's responsibility.
 
-Shared index publications cover ordered bounds/section/metadata updates, all query boundaries,
-removal and ID reuse, coalesced updates between queries, and per-level isolation. Metadata
-callback reentry is covered separately by `metadataReentryContract`.
+Index contracts cover ordered bounds and section changes, retirement, slot reuse and coalesced
+updates. Block changes belong to one level, team changes to one scoreboard and root changes to
+the affected riding branch. Hard-collider eligibility follows the entity class. Spectator status
+and collision predicates are checked when a candidate is visited.
 
-Untyped entity queries use independent section traversal as the oracle. Ordinary typed class
-queries inspect existing collections until the first matching section: empty queries stop,
-selective queries retain Java traversal, and dense queries use one index scan. This is a
-query-plan estimate, not a guarantee about the remaining sections. Exact/custom tests stay in
-Java. Contracts cover subclasses, custom filters, order, nested queries, selective/empty dispatch,
-cross-section abort and indexed callback limits. Index probes detect omissions and reordering.
-Typed expectations use fixture classes and untyped section order, not the same typed path.
+Entity query checks use vanilla section order and fixture classes to derive expected results.
+They cover sparse and dense dispatch, empty and selective class queries, custom filters, nested
+calls and abort within and across sections. The indexed path must read a later entity's bounds
+after earlier callbacks, including when a query box is a point, line or plane. Fault injection
+checks that missing or reordered results are detected. If a callback removes a member, suspended
+readers of that section retain the identities of unvisited members through slot reuse.
 
 Block-mask cursor contracts use an independent per-block halo oracle, including negative
 coordinates, missing sections, nested scans and live palette changes between candidates.
@@ -58,7 +58,6 @@ execution after another lease grows the table. These contracts do not establish 
 Serial body-access checks cover blocked readers during table growth, first binding against
 raw-field writes and concurrent transfers. Test probes verify index and body ownership.
 Sync flag checks cover growth, detachment and slot reuse while body access is held.
-Query callback snapshots retain entity identity through ID reuse and query scratch reuse.
 
 ## Cross-process integration GameTests
 

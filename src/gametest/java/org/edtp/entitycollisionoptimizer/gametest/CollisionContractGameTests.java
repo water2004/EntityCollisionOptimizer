@@ -19,6 +19,7 @@ import org.edtp.entitycollisionoptimizer.collision.entity.MovementPublicationChe
 import org.edtp.entitycollisionoptimizer.collision.entity.MovementReentryChecks;
 import org.edtp.entitycollisionoptimizer.collision.entity.PositionMirrorChecks;
 import org.edtp.entitycollisionoptimizer.collision.entity.PushBatchLeaseChecks;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushCapabilitiesChecks;
 import org.edtp.entitycollisionoptimizer.collision.entity.PushQueryChecks;
 import org.edtp.entitycollisionoptimizer.collision.entity.PushRootChecks;
 import org.edtp.entitycollisionoptimizer.collision.entity.SectionOrderChecks;

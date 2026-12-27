@@ -23,10 +23,12 @@ public final class PushQueryChecks {
         int queries = 0;
         for (int count : new int[]{2, 8, 20}) {
             try (var context = new SpatialIndex()) {
-                IndexUpdateFixture.initialize(context, count);
                 for (int phase = 0; phase < 90; phase++) {
                     Body[] bodies = bodies(count, phase, teams);
-                    rebuild(context, bodies);
+                    if (phase > 0) {
+                        for (int id = 0; id < count; id++) context.removeEntity(id);
+                    }
+                    insertAll(context, bodies);
                     for (CollisionRule rule : CollisionRule.values()) for (boolean sourceUsesBatch : new boolean[]{false, true}) {
                         if ((phase & 1) == 0) {
                             context.blockRevisionAtQuery++;
@@ -37,12 +39,10 @@ public final class PushQueryChecks {
                         queries++;
                     }
                 }
-                // Empty geometry after a populated query must not expose stale counts or slots.
-                Body source = bodies(count, 89, teams)[0];
-                IndexUpdateFixture.update(context, 0, new AABB(0, 0, 0, 0, 0, 0), 0, 0, 0,
-                        source.selectable, source.passenger, source.vanillaEntityPush, source.allowsDeferredVelocityWrites,
-                        source.team, source.rule, false);
-                var empty = context.queryPushable(new AABB(0, 0, 0, 0, 0, 0), 0, null, CollisionRule.ALWAYS, true, 0, IndexUpdateFixture.RESOLVED);
+                // A disjoint scan after a populated one must not expose stale counts or slots.
+                var outside = new AABB(0, 256, 0, 1, 257, 1);
+                var empty = context.queryPushable(outside, 0, null, CollisionRule.ALWAYS, true, 0,
+                        IndexUpdateFixture.RESOLVED);
                 helper.assertTrue(empty.size() == 0
                         && empty.nonPassengerCount() == 0, "empty source result");
             }
@@ -75,7 +75,7 @@ public final class PushQueryChecks {
         try (var context = new SpatialIndex()) {
             for (int id = 0; id < 321; id++) {
                 IndexUpdateFixture.insert(context, id, box, 0, 0, 0);
-                IndexUpdateFixture.metadata(context, id, false, false, true, true, null, CollisionRule.ALWAYS, false);
+                IndexUpdateFixture.metadata(context, id, false, false, null, CollisionRule.ALWAYS);
             }
             helper.assertValueEqual(context.queryPushable(box, -1, null, CollisionRule.ALWAYS, true, 0, IndexUpdateFixture.RESOLVED).size(),
                     0, "fully masked section");
@@ -86,15 +86,15 @@ public final class PushQueryChecks {
                 var ready = context.queryPushable(box, -1, null, CollisionRule.ALWAYS, true, 0, (id, fields, epoch) -> {
                     refreshed.add(id);
                     helper.assertValueEqual(fields, 1, "masked lane needs state only");
-                    IndexUpdateFixture.metadata(context, id, true, false, true, true, null, CollisionRule.ALWAYS, false);
+                    IndexUpdateFixture.metadata(context, id, true, false, null, CollisionRule.ALWAYS);
                     return true;
                 });
                 helper.assertValueEqual(refreshed, List.of(selected), "masked lane reactivated by invalidation");
                 helper.assertTrue(ready.size() == 1 && ready.get(0) == selected,
                         "single visible lane " + selected);
-                IndexUpdateFixture.metadata(context, selected, false, false, true, true, null, CollisionRule.ALWAYS, false);
+                IndexUpdateFixture.metadata(context, selected, false, false, null, CollisionRule.ALWAYS);
             }
-            helper.assertValueEqual(context.queryHard(box, -1, false).size(),
+            helper.assertValueEqual(IndexUpdateFixture.intersections(context, box, -1, false).size(),
                     321, "push filtering must not hide entities from geometry queries");
         }
     }
@@ -148,7 +148,7 @@ public final class PushQueryChecks {
         });
         var result = context.queryPushable(query, 77, null, CollisionRule.ALWAYS, true, 0, (id, fields, epoch) -> {
             helper.assertTrue(id != 77 && query.intersects(boxes.get(id)), "only refresh exact spatial hits");
-            IndexUpdateFixture.metadata(context, id, id % 5 != 0, false, true, true, null, CollisionRule.ALWAYS, false);
+            IndexUpdateFixture.metadata(context, id, id % 5 != 0, false, null, CollisionRule.ALWAYS);
             return true;
         });
         List<Integer> actual = new ArrayList<>();
@@ -229,24 +229,21 @@ public final class PushQueryChecks {
 
     private static int section(double coordinate) { return SectionPos.posToSectionCoord(coordinate); }
 
-    private static void rebuild(SpatialIndex context, Body[] bodies) {
-        for (int id = 0; id < bodies.length; id++) context.removeEntity(id);
+    private static void insertAll(SpatialIndex context, Body[] bodies) {
         List<Integer> insertionOrder = new ArrayList<>();
         for (int id = 0; id < bodies.length; id++) insertionOrder.add(id);
         insertionOrder.sort(Comparator.comparingLong(id -> bodies[id].order));
         for (int id : insertionOrder) {
             Body body = bodies[id];
-            IndexUpdateFixture.insert(context, id, body.box, body.x, body.y, body.z);
-            IndexUpdateFixture.metadata(context, id,
-                    body.selectable, body.passenger, body.vanillaEntityPush, body.allowsDeferredVelocityWrites,
-                    body.team, body.rule, false);
+            boolean batchTarget = body.vanillaEntityPush && body.allowsDeferredVelocityWrites;
+            context.insertEntity(id, body.box, SectionPos.asLong(body.x, body.y, body.z),
+                    batchTarget ? SectionMembers.BATCH_PUSH : 0);
+            metadata(context, id, body);
         }
     }
 
-    private static void metadata(SpatialIndex context, int id, Body b) {
-        IndexUpdateFixture.metadata(context, id, b.selectable, b.passenger,
-                b.vanillaEntityPush, b.allowsDeferredVelocityWrites,
-                b.team, b.rule, false);
+    private static void metadata(SpatialIndex context, int id, Body body) {
+        IndexUpdateFixture.metadata(context, id, body.selectable, body.passenger, body.team, body.rule);
     }
 
     private record Body(AABB box, int x, int y, int z, PlayerTeam team, CollisionRule rule, boolean selectable,

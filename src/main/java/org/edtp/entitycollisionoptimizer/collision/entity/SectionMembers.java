@@ -33,7 +33,9 @@ final class SectionMembers {
     private long blockRevision;
     long teamRevision;
     private SectionMasks masks;
-    final IntArrayList hardIndices = new IntArrayList();
+    // Type eligibility is fixed at insertion. Spectator and collision predicates are read live.
+    private final IntArrayList hardIndices = new IntArrayList();
+    EntityQuery reader;
     int[] bodySlots = new int[8], flags = new int[8];
     PlayerTeam[] teams = new PlayerTeam[8];
     long[] teamQueryIds = new long[8];
@@ -112,11 +114,6 @@ final class SectionMembers {
 
     void updateFlags(int member, int state) {
         int changed = flags[member] ^ state;
-        if ((changed & HARD) != 0) {
-            int position = Arrays.binarySearch(hardIndices.elements(), 0, hardIndices.size(), member);
-            if ((state & HARD) != 0) hardIndices.add(~position, member);
-            else hardIndices.removeInt(position);
-        }
         if ((changed & EXCLUDED) != 0) {
             excludedCount += (state & EXCLUDED) != 0 ? 1 : -1;
             if (masks != null) masks.setActive(member, (state & EXCLUDED) == 0);
@@ -124,7 +121,21 @@ final class SectionMembers {
         flags[member] = state;
     }
 
+    int memberCount(boolean hardOnly) { return hardOnly ? hardIndices.size() : size; }
+
+    int memberAt(int position, boolean hardOnly) {
+        return hardOnly ? hardIndices.getInt(position) : position;
+    }
+
+    boolean intersects(int member, AABB box) {
+        // Reject vertically separated entities before loading X/Z.
+        return (box.minY < maxY[member] & box.maxY > minY[member])
+                && (box.minX < maxX[member] & box.maxX > minX[member]
+                    & box.minZ < maxZ[member] & box.maxZ > minZ[member]);
+    }
+
     void remove(int member, int[] indexInSection) {
+        if (reader != null) reader.beforeCompaction(this);
         if (!hardIndices.isEmpty()) {
             int position = Arrays.binarySearch(hardIndices.elements(), 0, hardIndices.size(), member);
             if (position >= 0) hardIndices.removeInt(position);

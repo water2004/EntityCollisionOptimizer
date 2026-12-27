@@ -28,15 +28,9 @@ public final class LevelCollisions implements AutoCloseable {
     private final SpatialIndex spatialIndex = new SpatialIndex();
     private final CollisionStateTable bodies = new CollisionStateTable(spatialIndex);
     private final ArrayDeque<PushBatch> batchPool = new ArrayDeque<>();
-    // Snapshot references before a callback can remove a candidate and reuse its slot.
-    private final ArrayDeque<Entity[]> entityQuerySnapshots = new ArrayDeque<>();
     private final SpatialIndex.MetadataResolver metadataResolver = this::refreshCandidateMetadata;
 
     private long membershipRevision;
-
-    // Potential hard colliders, including spectators. Zero can skip an entire
-    // hard-only query without publishing unrelated movement updates.
-    private volatile int hardColliderCount;
     private long lastPushQueryId;
 
     public LevelCollisions(ServerLevel level) {
@@ -53,8 +47,6 @@ public final class LevelCollisions implements AutoCloseable {
             bodies.close();
             spatialIndex.close();
             batchPool.clear();
-            entityQuerySnapshots.clear();
-            hardColliderCount = 0;
             membershipRevision++;
         }
     }
@@ -69,10 +61,9 @@ public final class LevelCollisions implements AutoCloseable {
             int slot = bodies.startTracking(entity);
             if (slot < 0) return;
             CollisionBehavior behavior = CollisionBehavior.of(entity);
-            if (behavior.potentialHardCollider()) hardColliderCount++;
             membershipRevision++;
             spatialIndex.insertEntity(slot, entity.getBoundingBox(), SectionPos.asLong(entity.blockPosition()),
-                !entity.isSpectator() && behavior.potentialHardCollider(), behavior.derivedTeam());
+                behavior.memberFlags());
         }
     }
 
@@ -91,7 +82,6 @@ public final class LevelCollisions implements AutoCloseable {
             int slot = bodies.trackedSlot(entity);
             if (slot < 0) return;
             spatialIndex.removeEntity(slot);
-            if (CollisionBehavior.of(entity).potentialHardCollider()) hardColliderCount--;
             membershipRevision++;
             bodies.retire(slot);
         }
@@ -99,62 +89,50 @@ public final class LevelCollisions implements AutoCloseable {
 
     public Entity[] hardCollisionEntities(Entity source, AABB scan) {
         boolean hardOnly = source == null || CollisionBehavior.of(source).checksOnlyHardColliders();
-        if ((hardOnly && hardColliderCount == 0) || scan.getSize() < 1.0E-7) return EMPTY_ENTITIES;
+        if ((hardOnly && !spatialIndex.hasHardColliders()) || scan.getSize() < 1.0E-7) return EMPTY_ENTITIES;
         synchronized (spatialIndex) {
-            // A placement check may query with an entity that has never been tracked.
-            int excluded = source == null ? -1 : bodies.trackedSlot(source);
-            QueryResult result = spatialIndex.queryHard(scan.inflate(1.0E-7), excluded, hardOnly);
-            if (result.size() == 0) {
-                return EMPTY_ENTITIES;
-            }
-            int size = result.size();
-            Entity[] matches = new Entity[size];
-            for (int index = 0; index < size; index++) matches[index] = bodies.trackedEntity(result.get(index));
-            int count = 0;
-            for (int index = 0; index < size; index++) {
-                Entity target = matches[index];
-                if (target.isRemoved() || target.isSpectator()) continue;
-                if (source == null ? !target.canBeCollidedWith(null) : !source.canCollideWith(target)) continue;
-                matches[count++] = target;
-            }
-            if (count == 0) return EMPTY_ENTITIES;
-            return count == matches.length ? matches : Arrays.copyOf(matches, count);
+            var query = new HardCollisions(bodies, scan.inflate(1.0E-7), hardOnly, source);
+            query.run();
+            return query.matches();
         }
+    }
+
+    private static final class HardCollisions extends EntityQuery {
+        private final Entity source;
+        private Entity[] hits = EMPTY_ENTITIES;
+        private int count;
+
+        HardCollisions(CollisionStateTable bodies, AABB box, boolean hardOnly, Entity source) {
+            super(bodies, box, hardOnly);
+            this.source = source;
+        }
+
+        @Override boolean accept(Entity target) {
+            if (target == source || target.isSpectator()) return true;
+            if (source == null ? target.canBeCollidedWith(null) : source.canCollideWith(target)) {
+                if (count == hits.length) hits = Arrays.copyOf(hits, Math.max(1, count * 2));
+                hits[count++] = target;
+            }
+            return true;
+        }
+
+        Entity[] matches() { return count == hits.length ? hits : Arrays.copyOf(hits, count); }
     }
 
     public <T extends Entity> void getEntities(
         EntityTypeTest<Entity, T> type, AABB box, AbortableIterationConsumer<? super T> consumer) {
         synchronized (spatialIndex) {
-            QueryResult result = spatialIndex.queryEntities(box);
-            int count = result.size();
-            if (count == 0) return;
-            Entity[] snapshot = snapshot(result);
-            try {
-                for (int index = 0; index < count; index++) {
-                    T candidate = type.tryCast(snapshot[index]);
-                    if (candidate != null && consumer.accept(candidate).shouldAbort()) break;
+            new EntityQuery(bodies, box, false) {
+                @Override boolean accept(Entity entity) {
+                    T candidate = type.tryCast(entity);
+                    return candidate == null || !consumer.accept(candidate).shouldAbort();
                 }
-            } finally {
-                Arrays.fill(snapshot, 0, count, null);
-                entityQuerySnapshots.addFirst(snapshot);
-            }
+            }.run();
         }
     }
 
     public void getEntities(AABB box, AbortableIterationConsumer<Entity> consumer) {
         getEntities(ALL_ENTITIES, box, consumer);
-    }
-
-    // Resolve IDs before calling user code. Nested queries may recycle IDs and overwrite index scratch.
-    private Entity[] snapshot(QueryResult result) {
-        Entity[] snapshot = entityQuerySnapshots.pollFirst();
-        if (snapshot == null || snapshot.length < result.size()) {
-            int capacity = 16;
-            while (capacity < result.size()) capacity = Math.multiplyExact(capacity, 2);
-            snapshot = new Entity[capacity];
-        }
-        for (int i = 0; i < result.size(); i++) snapshot[i] = bodies.trackedEntity(result.get(i));
-        return snapshot;
     }
 
     public List<VoxelShape> getEntityCollisions(Entity entity, AABB box) {
@@ -166,7 +144,7 @@ public final class LevelCollisions implements AutoCloseable {
     }
 
     // Caller holds the index monitor until the result is consumed or transferred to a batch.
-    private QueryResult queryPushable(Entity excluded, AABB queryBounds,
+    private PushQuery queryPushable(Entity excluded, AABB queryBounds,
         PlayerTeam sourceTeam, Team.CollisionRule sourceRule, boolean batchPush) {
         // Reentrant queries overwrite scratch. Only a membership change requires rereading derived teams.
         long queryId = ++lastPushQueryId;
@@ -176,7 +154,7 @@ public final class LevelCollisions implements AutoCloseable {
             spatialIndex.teamRevisionAtQuery = teamRevision();
             long revision = membershipRevision;
             int excludedSlot = excluded == null ? -1 : bodies.trackedSlot(excluded);
-            QueryResult result = spatialIndex.queryPushable(queryBounds, excludedSlot, sourceTeam,
+            PushQuery result = spatialIndex.queryPushable(queryBounds, excludedSlot, sourceTeam,
                     sourceRule, batchPush, queryId, metadataResolver);
             if (result != null) return result;
             if (revision != membershipRevision) queryId = ++lastPushQueryId;
@@ -187,7 +165,7 @@ public final class LevelCollisions implements AutoCloseable {
     public List<Entity> getPushableEntities(Entity excluded, AABB queryBounds,
         PlayerTeam sourceTeam, Team.CollisionRule sourceRule) {
         synchronized (spatialIndex) {
-            QueryResult result = queryPushable(excluded, queryBounds, sourceTeam, sourceRule, false);
+            PushQuery result = queryPushable(excluded, queryBounds, sourceTeam, sourceRule, false);
             List<Entity> entities = new ArrayList<>(result.size());
             for (int index = 0; index < result.size(); index++) entities.add(bodies.trackedEntity(result.get(index)));
             return entities;
@@ -198,7 +176,7 @@ public final class LevelCollisions implements AutoCloseable {
         Team.CollisionRule sourceRule) {
         synchronized (spatialIndex) {
             long ownershipRevision = bodies.ownershipTransferRevision();
-            QueryResult result = queryPushable(source, source.getBoundingBox(), sourceTeam, sourceRule,
+            PushQuery result = queryPushable(source, source.getBoundingBox(), sourceTeam, sourceRule,
                 CollisionBehavior.of(source).batchPushSource());
             PushBatch batch = batchPool.pollFirst();
             if (batch == null) batch = new PushBatch(this, bodies);
@@ -224,13 +202,11 @@ public final class LevelCollisions implements AutoCloseable {
                     : bodies.pushStates.resolve(slot, entity, entityRevision, blockRevision);
             selectable = (flags & CollisionCacheState.PUSHABLE) != 0;
             boolean passenger = (flags & CollisionCacheState.PASSENGER) != 0;
-            CollisionBehavior behavior = CollisionBehavior.of(entity);
-            boolean hardCollidable = !entity.isRemoved() && !entity.isSpectator() && behavior.potentialHardCollider();
             // isPushable can pump chunk tasks. Never publish its old result into a retired/reused slot.
             if (membership != membershipRevision
                     || entityRevision != state.eco$collisionRevision()
                     || blockRevision != spatialIndex.blockRevision()) return false;
-            spatialIndex.updateEntityState(slot, selectable, passenger, behavior.batchPushTarget(), hardCollidable);
+            spatialIndex.updatePushState(slot, selectable, passenger);
         }
         if ((requiredFields & SectionMembers.TEAM_MISSING) != 0 && selectable) {
             long beforeLookup = teamRevision();

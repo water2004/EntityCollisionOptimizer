@@ -67,7 +67,7 @@ final class TypedEntityQueryChecks {
             });
             helper.assertValueEqual(outer, zombies, "nested typed query must not disturb the outer traversal");
             helper.assertValueEqual(nested, List.of(anchor), "nested query retains its own spatial bounds");
-            helper.assertTrue(observation.calls() <= 3, "three queries use at most three index batches");
+            helper.assertTrue(observation.calls() <= 3, "three queries use at most three index traversals");
         }
         verifySelectivePlan(helper, query, sectionOrder);
         verifyIndexAbort(helper, query, sectionOrder);
@@ -107,9 +107,9 @@ final class TypedEntityQueryChecks {
         try (var observation = new EntityQueryProbe()) {
             helper.getLevel().getEntities(EntityTypeTest.forClass(Entity.class), query, entity -> true, limited, 1);
             helper.assertValueEqual(limited, sectionOrder.subList(0, 1), "indexed typed abort retains order");
-            helper.assertValueEqual(observation.calls(), 1, "a dense query uses one index batch");
-            helper.assertValueEqual(observation.resultSizes(), List.of(sectionOrder.size()),
-                    "dense indexed queries preserve the existing batch-before-callback behavior");
+            helper.assertValueEqual(observation.calls(), 1, "a dense query uses one index traversal");
+            helper.assertValueEqual(observation.intersections(), 1,
+                    "abort stops scanning before the second intersection");
         }
     }
 

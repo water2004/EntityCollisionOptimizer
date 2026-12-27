@@ -19,12 +19,15 @@ final class SpatialIndex implements AutoCloseable {
     private SectionMembers[] sectionByBody = new SectionMembers[256];
     private int[] indexInSection = new int[256];
     private final AtomicReference<IndexedEntity> pending = new AtomicReference<>();
-    private final QueryResult result = new QueryResult();
-    // Nested queries reuse result. A section move can also invalidate a suspended member.
-    private long querySequence;
+    private final PushQuery pushQuery = new PushQuery(this);
+    // A nested push reuses the buffer. Publishing changes can also invalidate a suspended scan.
+    private long scanRevision;
+    // A hard-only lookup can skip even pending publications when the level has no such types.
+    private volatile int hardColliderCount;
     private final AtomicLong blockRevision = new AtomicLong();
     long blockRevisionAtQuery, teamRevisionAtQuery;
 
+    boolean hasHardColliders() { return hardColliderCount != 0; }
     void blocksChanged() { blockRevision.incrementAndGet(); }
     long blockRevision() { return blockRevision.get(); }
 
@@ -33,17 +36,10 @@ final class SpatialIndex implements AutoCloseable {
         boolean refresh(int bodySlot, int fields, long queryId);
     }
 
-    private boolean scanPushableSection(SectionMembers section, AABB box, int excludedBody,
-        MetadataResolver resolver, long sequence) {
-        // Expire exclusions before checking for an empty section or reading active masks.
-        section.invalidateStaleFields(blockRevisionAtQuery, teamRevisionAtQuery);
-        if (section.size == section.excludedCount) return true;
-        int member = 0;
-        while ((member = result.scanPushable(section, box, excludedBody, member)) < section.size) {
-            if (!resolver.refresh(section.bodySlots[member], result.missingFields, result.queryId)
-                    || querySequence != sequence || pending.getAcquire() != null) return false;
-        }
-        return true;
+    long scanRevision() { return scanRevision; }
+
+    boolean canResume(long revision) {
+        return revision == scanRevision && pending.getAcquire() == null;
     }
 
     void enqueue(IndexedEntity entry) {
@@ -54,8 +50,10 @@ final class SpatialIndex implements AutoCloseable {
         } while (!pending.compareAndSet(previous, entry));
     }
 
-    private void publishPending() {
+    void publishPending() {
         if (pending.getAcquire() == null) return;
+        // A nested traversal can publish changes while a push predicate is on the stack.
+        scanRevision++;
         IndexedEntity entry = pending.getAndSet(null);
         while (entry != null) {
             IndexedEntity next = entry.next;
@@ -74,7 +72,7 @@ final class SpatialIndex implements AutoCloseable {
         return section;
     }
 
-    void insertEntity(int bodySlot, AABB bounds, long key, boolean hard, boolean derivedTeam) {
+    void insertEntity(int bodySlot, AABB bounds, long key, int typeFlags) {
         if (bodySlot >= sectionByBody.length) {
             int capacity = Math.max(bodySlot + 1, sectionByBody.length * 2);
             sectionByBody = Arrays.copyOf(sectionByBody, capacity);
@@ -82,20 +80,26 @@ final class SpatialIndex implements AutoCloseable {
         }
         SectionMembers section = getOrCreateSection(key);
         sectionByBody[bodySlot] = section;
-        indexInSection[bodySlot] = section.insert(bodySlot, UNBOUND | STATE_MISSING | TEAM_MISSING
-                | (hard ? HARD : 0) | (derivedTeam ? DERIVED_TEAM : 0), bounds);
+        indexInSection[bodySlot] = section.insert(bodySlot, typeFlags | UNBOUND | STATE_MISSING | TEAM_MISSING, bounds);
+        if ((typeFlags & HARD) != 0) hardColliderCount++;
     }
 
     void removeEntity(int bodySlot) {
         SectionMembers section = sectionByBody[bodySlot];
-        section.remove(indexInSection[bodySlot], indexInSection);
-        if (section.size == 0) sections.remove(section.key);
+        int member = indexInSection[bodySlot];
+        if ((section.flags[member] & HARD) != 0) hardColliderCount--;
+        removeMember(section, member);
         sectionByBody[bodySlot] = null;
+    }
+
+    private void removeMember(SectionMembers section, int member) {
+        section.remove(member, indexInSection);
+        if (section.size == 0) sections.remove(section.key);
     }
 
     void updateEntitySection(int bodySlot, long key) {
         SectionMembers old = sectionByBody[bodySlot];
-        querySequence++;
+        scanRevision++;
         invalidatePushState(bodySlot);
         if (old.key == key) return;
         SectionMembers next = getOrCreateSection(key);
@@ -103,7 +107,7 @@ final class SpatialIndex implements AutoCloseable {
         // The destination may already have consumed a scoreboard change that the
         // source section has not seen. Moving always invalidates the state bits.
         if (old.teamRevision != teamRevisionAtQuery) next.flags[destinationIndex] |= TEAM_MISSING;
-        removeEntity(bodySlot);
+        removeMember(old, indexInSection[bodySlot]);
         sectionByBody[bodySlot] = next;
         indexInSection[bodySlot] = destinationIndex;
     }
@@ -120,12 +124,11 @@ final class SpatialIndex implements AutoCloseable {
         invalidatePushState(bodySlot);
     }
 
-    void updateEntityState(int bodySlot, boolean selectable, boolean passenger, boolean batchTarget, boolean hard) {
+    void updatePushState(int bodySlot, boolean selectable, boolean passenger) {
         SectionMembers section = sectionByBody[bodySlot];
         int member = indexInSection[bodySlot];
-        section.updateFlags(member, (section.flags[member] & (DERIVED_TEAM | TEAM_MISSING | UNBOUND | PUSH_RELATIONS))
-                | (selectable ? 0 : EXCLUDED) | (passenger ? PASSENGER : 0)
-                | (batchTarget ? BATCH_PUSH : 0) | (hard ? HARD : 0));
+        int flags = section.flags[member] & ~(STATE_MISSING | EXCLUDED | PASSENGER);
+        section.updateFlags(member, flags | (selectable ? 0 : EXCLUDED) | (passenger ? PASSENGER : 0));
     }
 
     void updateEntityTeam(int bodySlot, PlayerTeam team, Team.CollisionRule rule, long queryId) {
@@ -142,29 +145,26 @@ final class SpatialIndex implements AutoCloseable {
         section.updateFlags(member, (section.flags[member] & ~EXCLUDED) | STATE_MISSING);
     }
 
-    QueryResult queryEntities(AABB box) {
-        return query(box, -1, false, null);
-    }
-
-    QueryResult queryHard(AABB box, int excludedBody, boolean hardOnly) {
-        return query(box, excludedBody, hardOnly, null);
-    }
-
     /** Returns null if a metadata callback invalidated the scan. */
-    QueryResult queryPushable(AABB box, int excludedBody, PlayerTeam team, Team.CollisionRule rule,
+    PushQuery queryPushable(AABB box, int excludedBody, PlayerTeam team, Team.CollisionRule rule,
         boolean batchPush, long queryId, MetadataResolver resolver) {
-        result.beginPush(team, rule, batchPush, queryId);
-        return query(box, excludedBody, false, resolver);
+        publishPending();
+        scanRevision++;
+        pushQuery.begin(box, excludedBody, team, rule, batchPush, queryId, resolver, sectionByBody.length);
+        return visitSections(box, pushQuery) ? pushQuery : null;
     }
 
-    private QueryResult query(AABB box, int excludedBody, boolean hardOnly, MetadataResolver resolver) {
-        long sequence = ++querySequence;
-        publishPending();
-        result.reset(sectionByBody.length);
-        if (!(box.minX < box.maxX && box.minY < box.maxY && box.minZ < box.maxZ)
-                || !Double.isFinite(box.minX) || !Double.isFinite(box.minY) || !Double.isFinite(box.minZ)
+    @FunctionalInterface
+    interface SectionVisitor {
+        boolean visit(SectionMembers section);
+    }
+
+    /** Visit in vanilla key order until the visitor stops the traversal. */
+    boolean visitSections(AABB box, SectionVisitor visitor) {
+        // A point or a plane inside an entity can satisfy AABB.intersects.
+        if (!Double.isFinite(box.minX) || !Double.isFinite(box.minY) || !Double.isFinite(box.minZ)
                 || !Double.isFinite(box.maxX) || !Double.isFinite(box.maxY) || !Double.isFinite(box.maxZ)) {
-            return result;
+            return true;
         }
         int x0 = SectionPos.posToSectionCoord(box.minX - 2), x1 = SectionPos.posToSectionCoord(box.maxX + 2);
         int y0 = SectionPos.posToSectionCoord(box.minY - 4), y1 = SectionPos.posToSectionCoord(box.maxY);
@@ -178,20 +178,16 @@ final class SpatialIndex implements AutoCloseable {
                 int y = firstY;
                 for (int yi = 0; yi <= y1 - y0; yi++, y = y == y1 ? y0 : y + 1) {
                     SectionMembers section = sections.get(SectionPos.asLong(x, y, z));
-                    if (section == null) continue;
-                    if (resolver == null) {
-                        result.collectIntersections(section, box, excludedBody, hardOnly);
-                    } else if (!scanPushableSection(section, box, excludedBody, resolver, sequence)) {
-                        return null;
-                    }
+                    if (section != null && !visitor.visit(section)) return false;
                 }
             }
         }
-        return result;
+        return true;
     }
 
     @Override public void close() {
         sections.clear();
+        hardColliderCount = 0;
         Arrays.fill(sectionByBody, null);
         pending.set(null);
     }
