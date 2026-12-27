@@ -18,9 +18,9 @@ final class FluidInteractionParity {
         int cases = 0;
         for (var type : List.of(EntityTypes.ITEM, EntityTypes.ZOMBIE, EntityTypes.PLAYER,
                 EntityTypes.OAK_BOAT, EntityTypes.SULFUR_CUBE, EntityTypes.STRIDER)) {
-            for (int fixture = 0; fixture < 5; fixture++) {
-                var expected = run(helper, false, type, fixture);
-                var actual = run(helper, true, type, fixture);
+            for (int fixture : new int[]{0, 1, 2, 3, 4}) {
+                var expected = VanillaReference.call(() -> run(helper, type, fixture));
+                var actual = run(helper, type, fixture);
                 for (int i = 0; i < expected.size(); i++) actual.get(i).compare(helper, expected.get(i),
                         "fluid fixture=" + fixture + " type=" + type + " step=" + i);
                 if (fixture == 1 && (type == EntityTypes.ITEM || type == EntityTypes.ZOMBIE)) {
@@ -40,7 +40,7 @@ final class FluidInteractionParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_FLUID_INTERACTIONS cases={} steps_per_case=12 result=passed", cases);
     }
 
-    private static List<InteractionScene.State> run(GameTestHelper helper, boolean enabled, EntityType<?> type, int fixture) {
+    private static List<InteractionScene.State> run(GameTestHelper helper, EntityType<?> type, int fixture) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.STONE);
             for (int x = 1; x <= 10; x++) for (int y = 1; y <= 2; y++) {

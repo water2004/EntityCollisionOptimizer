@@ -37,20 +37,25 @@ final class PushRunParity {
                         new Vec3(4.5 + (i % 5 - 2) * .06, 1, 4.5 + (i / 5 - 2) * .06)));
             }
             // Snapshot candidates before transitions: execution must read the live guards after collection.
+            var targets = VanillaReference.pushableEntities(source);
             try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
-                helper.assertValueEqual(batch.size(), count, "batch run fixture candidates");
+                helper.assertValueEqual(targets.size(), count, "batch run fixture candidates");
+                CollisionContractParity.assertOrder(helper, batch, targets, "push run");
                 for (int i = 0; i < count; i++) {
                     helper.assertTrue(batch.usesBatchPush(i), "run fixture must actually use batch execution");
-                    if (guards == 1 && i % 3 == 0) batch.target(i).noPhysics = true;
-                    if (guards == 2 && i % 3 == 0) ((Zombie) batch.target(i)).setSleepingPos(batch.target(i).blockPosition());
+                    if (guards == 1 && i % 3 == 0) targets.get(i).noPhysics = true;
+                    if (guards == 2 && i % 3 == 0) {
+                        var target = (Zombie) targets.get(i);
+                        target.setSleepingPos(target.blockPosition());
+                    }
                 }
                 if (guards == 3) source.setHealth(0);
                 if (guards == 4) source.noPhysics = true;
                 int split = Math.max(1, count / 2);
                 reset(entities, initial);
-                for (int i = 0; i < split; i++) batch.target(i).push(source);
+                for (int i = 0; i < split; i++) targets.get(i).push(source);
                 var expectedMiddle = snapshot(entities);
-                for (int i = split; i < count; i++) batch.target(i).push(source);
+                for (int i = split; i < count; i++) targets.get(i).push(source);
                 var expected = snapshot(entities);
                 String label = "run n=" + count + " initial=" + initial + " guards=" + guards;
                 reset(entities, initial);

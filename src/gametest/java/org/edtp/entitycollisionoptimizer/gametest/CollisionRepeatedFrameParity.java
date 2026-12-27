@@ -1,7 +1,6 @@
 package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
@@ -97,16 +96,10 @@ final class CollisionRepeatedFrameParity {
         for (int sourceIndex = 0; sourceIndex < vanilla.size(); sourceIndex++) {
             Zombie vanillaSource = vanilla.get(sourceIndex);
             Zombie acceleratedSource = accelerated.get(sourceIndex);
-            List<Integer> expected = VanillaEntityQueries.call(() -> vanillaSource.level().getEntities(
-                    vanillaSource,
-                    vanillaSource.getBoundingBox(),
-                    EntitySelector.pushableBy(vanillaSource)
-            )).stream().map(vanilla::indexOf).toList();
-            List<Integer> acceleratedVanilla = VanillaEntityQueries.call(() -> acceleratedSource.level().getEntities(
-                    acceleratedSource,
-                    acceleratedSource.getBoundingBox(),
-                    EntitySelector.pushableBy(acceleratedSource)
-            )).stream().map(accelerated::indexOf).toList();
+            List<Integer> expected = VanillaReference.pushableEntities(vanillaSource)
+                    .stream().map(vanilla::indexOf).toList();
+            List<Integer> acceleratedVanilla = VanillaReference.pushableEntities(acceleratedSource)
+                    .stream().map(accelerated::indexOf).toList();
             helper.assertValueEqual(
                     acceleratedVanilla,
                     expected,

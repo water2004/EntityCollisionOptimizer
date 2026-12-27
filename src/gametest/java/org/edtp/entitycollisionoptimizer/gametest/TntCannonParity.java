@@ -16,7 +16,7 @@ import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * TNT-cannon / bomber ejection: explosion knockback then real PrimedTnt and minecart movement.
@@ -35,9 +35,9 @@ final class TntCannonParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_TNT_CANNON_INTERACTIONS cases=4 steps_per_case={} result=passed", STEPS);
     }
 
-    private static void compare(GameTestHelper helper, BiFunction<GameTestHelper, Boolean, Shot> run, String label) {
-        var expected = run.apply(helper, false);
-        var actual = run.apply(helper, true);
+    private static void compare(GameTestHelper helper, Function<GameTestHelper, Shot> run, String label) {
+        var expected = VanillaReference.call(() -> run.apply(helper));
+        var actual = run.apply(helper);
         helper.assertValueEqual(actual.payload.size(), expected.payload.size(), label + " TNT trajectory length");
         helper.assertValueEqual(actual.rest.size(), expected.rest.size(), label + " companion observation count");
         for (int tick = 0; tick < expected.payload.size(); tick++) {
@@ -53,7 +53,7 @@ final class TntCannonParity {
                 label + " payload TNT must travel after the explosion");
     }
 
-    private static Shot openAirShot(GameTestHelper helper, boolean enabled) {
+    private static Shot openAirShot(GameTestHelper helper) {
         try (var scene = new InteractionScene(helper, 12, 8, 12)) {
             scene.floor(Blocks.OBSIDIAN);
             for (int y = 1; y <= 4; y++) for (int z = 4; z <= 6; z++) scene.block(3, y, z, Blocks.OBSIDIAN);
@@ -64,7 +64,7 @@ final class TntCannonParity {
         }
     }
 
-    private static Shot triDirectionalBomber(GameTestHelper helper, boolean enabled) {
+    private static Shot triDirectionalBomber(GameTestHelper helper) {
         try (var scene = new InteractionScene(helper, 10, 6, 16)) {
             scene.floor(Blocks.STONE);
             int ox = 2, oy = 1, oz = 1;
@@ -121,7 +121,7 @@ final class TntCannonParity {
         }
     }
 
-    private static Shot trencherRailCell(GameTestHelper helper, boolean enabled) {
+    private static Shot trencherRailCell(GameTestHelper helper) {
         try (var scene = new InteractionScene(helper, 12, 6, 10)) {
             scene.floor(Blocks.STONE);
             int ox = 3, oy = 1, oz = 3;
@@ -154,7 +154,7 @@ final class TntCannonParity {
         }
     }
 
-    private static Shot worldEaterCell(GameTestHelper helper, boolean enabled) {
+    private static Shot worldEaterCell(GameTestHelper helper) {
         try (var scene = new InteractionScene(helper, 12, 6, 10)) {
             scene.floor(Blocks.STONE);
             int ox = 6, oy = 2, oz = 5;

@@ -2,17 +2,16 @@ package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -20,8 +19,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-
-import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.identitySet;
 
 final class CollisionIsolationParity {
     private CollisionIsolationParity() {
@@ -34,10 +31,11 @@ final class CollisionIsolationParity {
         helper.assertTrue(nether != null, "Nether level must be available");
         helper.assertTrue(end != null, "End level must be available");
 
+        // All three queries cover the same coordinates. A shared index must fail this check.
         List<LevelQueryGroup> groups = List.of(
-                createLevelQueryGroup(overworld, 3, 1_000_000.5),
-                createLevelQueryGroup(nether, 5, 1_001_000.5),
-                createLevelQueryGroup(end, 7, 1_002_000.5)
+                createLevelQueryGroup(overworld, 3),
+                createLevelQueryGroup(nether, 5),
+                createLevelQueryGroup(end, 7)
         );
         CountDownLatch start = new CountDownLatch(1);
         try (ExecutorService executor = Executors.newFixedThreadPool(groups.size())) {
@@ -65,13 +63,9 @@ final class CollisionIsolationParity {
         }
     }
 
-    private static LevelQueryGroup createLevelQueryGroup(
-            ServerLevel level,
-            int entityCount,
-            double coordinate
-    ) {
+    private static LevelQueryGroup createLevelQueryGroup(ServerLevel level, int entityCount) {
         List<Zombie> entities = new ArrayList<>(entityCount);
-        Vec3 position = new Vec3(coordinate, 64.0, coordinate);
+        Vec3 position = new Vec3(1_000_000.5, 64.0, 1_000_000.5);
         for (int index = 0; index < entityCount; index++) {
             Zombie zombie = new WorldlessPushableZombie(level);
             zombie.setPos(position.add(index * 0.03, 0, index * 0.02));
@@ -85,36 +79,17 @@ final class CollisionIsolationParity {
         List<Zombie> entities = group.entities();
         for (int iteration = 0; iteration < iterations; iteration++) {
             for (Zombie source : entities) {
-                Set<Entity> expected = identitySet(new ArrayList<>(entities));
-                expected.remove(source);
-                // These worldless fixtures exist only in ECO's tracking index.
+                // These fixtures are registered in one ECO index at the same position in every level.
                 List<Entity> spatial = new ArrayList<>();
                 CollisionAccess.of(group.level()).getEntities(source.getBoundingBox(),
-                        net.minecraft.util.AbortableIterationConsumer.forConsumer(entity -> {
-                            if (entity != source && expected.contains(entity)) spatial.add((Entity) entity);
-                        }));
-                Set<Entity> observed = identitySet(spatial);
-                if (spatial.size() != expected.size() || !observed.equals(expected)) {
+                        AbortableIterationConsumer.forConsumer(spatial::add));
+                if (!spatial.equals(entities)) {
                     throw new AssertionError(
                             group.level().dimension().identifier()
                                     + " returned a foreign, duplicate, or missing entity"
                     );
                 }
 
-                PlayerTeam sourceTeam = source.getTeam();
-                try (var pushable = CollisionAccess.of(source).collectPushable(
-                    source,
-                    sourceTeam, sourceTeam == null ? Team.CollisionRule.ALWAYS : sourceTeam.getCollisionRule())) {
-                    int expectedPushable = entities.size() - 1;
-                    if (pushable.size() != expectedPushable
-                            || pushable.nonPassengerCount() != expectedPushable) {
-                        throw new AssertionError(
-                                group.level().dimension().identifier()
-                                        + " pushable counts were " + pushable.size()
-                                        + "/" + pushable.nonPassengerCount()
-                        );
-                    }
-                }
                 verifyIndexBatch(group, source);
             }
         }
@@ -132,10 +107,16 @@ final class CollisionIsolationParity {
         var capturedTeam = source.getTeam();
         try (var batch = CollisionAccess.of(source).collectPushable(
             source, capturedTeam, capturedTeam == null ? Team.CollisionRule.ALWAYS : capturedTeam.getCollisionRule())) {
-            for (int i = 0; i < batch.size(); i++) {
-                if (!batch.usesBatchPush(i) || !entities.contains(batch.target(i))) {
-                    throw new AssertionError("Concurrent batch contains a foreign or non-batchable target");
+            if (batch.size() != entities.size() - 1 || batch.nonPassengerCount() != batch.size()) {
+                throw new AssertionError("Unexpected pushable counts in " + group.level().dimension().identifier());
+            }
+            int index = 0;
+            for (Zombie target : entities) {
+                if (target == source) continue;
+                if (batch.target(index) != target || !batch.usesBatchPush(index)) {
+                    throw new AssertionError("Unexpected target or dispatch at " + index);
                 }
+                index++;
             }
             batch.applyPushRun(source, 0, batch.size());
         }

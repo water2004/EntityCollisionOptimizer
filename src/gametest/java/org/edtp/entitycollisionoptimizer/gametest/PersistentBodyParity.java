@@ -22,9 +22,11 @@ final class PersistentBodyParity {
                         new Vec3(4.5 + (i % 5) * .025, 1, 4.5 + (i / 5) * .025)));
                 for (int phase = 0; phase < 12; phase++) {
                     LivingEntity source = entities.get(phase % count);
+                    var targets = VanillaReference.pushableEntities(source);
                     try (var batch = CollisionAccess.of(source).collectPushable(
                         source, null, Team.CollisionRule.ALWAYS)) {
-                        helper.assertValueEqual(batch.size(), count - 1, "persistent group candidates");
+                        helper.assertValueEqual(targets.size(), count - 1, "persistent group candidates");
+                        CollisionContractParity.assertOrder(helper, batch, targets, "persistent group");
                         // Changes AFTER collection must be read when the push run actually executes.
                         for (int i = 0; i < count; i++) {
                             Entity entity = entities.get(i);
@@ -37,7 +39,7 @@ final class PersistentBodyParity {
                             entity.needsSync = (i + phase) % 3 == 0;
                         }
                         List<State> before = snapshot(entities);
-                        for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
+                        for (Entity target : targets) target.push(source);
                         List<State> expected = snapshot(entities);
                         restore(entities, before);
                         batch.applyPushRun(source, 0, batch.size());
