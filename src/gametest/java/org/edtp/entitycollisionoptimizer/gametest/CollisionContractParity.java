@@ -2,13 +2,13 @@ package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushBatch;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityVelocityAccessor;
 
 import java.util.ArrayList;
@@ -95,15 +95,18 @@ final class CollisionContractParity {
     }
 
     static void ordered(GameTestHelper helper, LivingEntity source, String label) {
-        List<Entity> expected = VanillaEntityQueries.call(() -> source.level().getEntities(
-                source, source.getBoundingBox(), EntitySelector.pushableBy(source)));
-        List<Entity> actual = new ArrayList<>();
+        List<Entity> expected = VanillaReference.pushableEntities(source);
         var team = source.getTeam();
         try (var batch = CollisionAccess.of(source).collectPushable(
-            source, team, team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule())) {
-            for (int i = 0; i < batch.size(); i++) actual.add(batch.target(i));
+                source, team, team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule())) {
+            assertOrder(helper, batch, expected, label);
         }
-        helper.assertTrue(actual.equals(expected), label + ": ordered candidates expected "
-                + expected.stream().map(Entity::getId).toList() + ", got " + actual.stream().map(Entity::getId).toList());
+    }
+
+    static void assertOrder(GameTestHelper helper, PushBatch batch, List<Entity> expected, String label) {
+        helper.assertValueEqual(batch.size(), expected.size(), label + " candidate count");
+        for (int i = 0; i < expected.size(); i++) {
+            helper.assertTrue(batch.target(i) == expected.get(i), label + " candidate identity at " + i);
+        }
     }
 }

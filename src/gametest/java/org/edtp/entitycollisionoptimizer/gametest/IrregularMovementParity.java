@@ -41,8 +41,8 @@ final class IrregularMovementParity {
                 EntityTypes.FALLING_BLOCK, EntityTypes.ARROW, EntityTypes.EXPERIENCE_ORB, EntityTypes.TNT)) {
             for (var obstacle : obstacles) {
                 for (boolean crouching : new boolean[]{false, true}) {
-                    var expected = run(helper, false, type, obstacle, crouching);
-                    var actual = run(helper, true, type, obstacle, crouching);
+                    var expected = VanillaReference.call(() -> run(helper, type, obstacle, crouching));
+                    var actual = run(helper, type, obstacle, crouching);
                     for (int step = 0; step < expected.size(); step++) actual.get(step).compare(helper, expected.get(step),
                             type + " " + obstacle + " crouching=" + crouching + " step=" + step);
                     cases++;
@@ -52,7 +52,7 @@ final class IrregularMovementParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_IRREGULAR_INTERACTIONS layouts={} cases={} steps_per_case=20 result=passed", obstacles.size(), cases);
     }
 
-    private static List<InteractionScene.State> run(GameTestHelper helper, boolean enabled,
+    private static List<InteractionScene.State> run(GameTestHelper helper,
                                                      EntityType<?> type, BlockState obstacle, boolean crouching) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.STONE);

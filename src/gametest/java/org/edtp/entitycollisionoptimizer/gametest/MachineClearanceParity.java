@@ -21,8 +21,8 @@ final class MachineClearanceParity {
         int cases = 0;
         var topSlab = Blocks.STONE_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
         for (var type : List.of(EntityTypes.ITEM, EntityTypes.ZOMBIE, EntityTypes.PLAYER)) {
-            var expected = trace(helper, false, type, topSlab, new Vec3(4, 1.01, 4.5), new Vec3(0.12, 0, 0), 0);
-            compare(helper, trace(helper, true, type, topSlab, new Vec3(4, 1.01, 4.5), new Vec3(0.12, 0, 0), 0), expected, "half-block filter " + type);
+            var expected = compare(helper, type, topSlab, new Vec3(4, 1.01, 4.5), new Vec3(0.12, 0, 0), false,
+                    "half-block filter " + type);
             double exit = helper.absoluteVec(new Vec3(6, 0, 0)).x;
             helper.assertValueEqual(expected.getLast().position().x > exit, type == EntityTypes.ITEM,
                     "half-block tunnel passes items but blocks adult mobs/players");
@@ -30,14 +30,15 @@ final class MachineClearanceParity {
         }
         // Notch-side lane in each east/west staircase: the 0.5-wide upper recess fits a 0.25-wide item.
         for (Direction facing : List.of(Direction.EAST, Direction.WEST)) {
-            var stair = Blocks.STONE_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
+            var stair = Blocks.STONE_STAIRS.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
             int itemPasses = 0;
             for (double lane : new double[]{5.25, 5.75}) {
                 for (var type : List.of(EntityTypes.ITEM, EntityTypes.ZOMBIE)) {
                     var start = new Vec3(lane, 1.501, 3.2);
                     var motion = new Vec3(0, 0, 0.12);
-                    var expected = trace(helper, false, type, stair, start, motion, 0);
-                    compare(helper, trace(helper, true, type, stair, start, motion, 0), expected, "stair filter " + facing + " " + lane + " " + type);
+                    var expected = compare(helper, type, stair, start, motion, false,
+                            "stair filter " + facing + " " + lane + " " + type);
                     boolean passed = expected.getLast().position().z > helper.absoluteVec(new Vec3(0, 0, 5.5)).z;
                     if (type == EntityTypes.ITEM && passed) itemPasses++;
                     if (type == EntityTypes.ZOMBIE) helper.assertTrue(!passed, "adult must not fit staircase notch");
@@ -48,15 +49,17 @@ final class MachineClearanceParity {
         }
         for (double epsilon : new double[]{-1E-6, -1E-7, 0, 1E-7, 1E-6}) {
             var start = new Vec3(4, 1.5 + epsilon, 4.5);
-            var expected = trace(helper, false, EntityTypes.ITEM, topSlab, start, new Vec3(0.12, 0, 0), 0);
-            compare(helper, trace(helper, true, EntityTypes.ITEM, topSlab, start, new Vec3(0.12, 0, 0), 0), expected, "slot edge epsilon=" + epsilon);
+            compare(helper, EntityTypes.ITEM, topSlab, start, new Vec3(0.12, 0, 0), false,
+                    "slot edge epsilon=" + epsilon);
             cases++;
         }
         for (var type : List.of(EntityTypes.ITEM, EntityTypes.ZOMBIE, EntityTypes.PLAYER)) {
             var start = new Vec3(4, 1.1, 4.5);
-            var stone = trace(helper, false, type, Blocks.STONE.defaultBlockState(), start, new Vec3(0.12, 0, 0), 0);
-            var honey = trace(helper, false, type, Blocks.HONEY_BLOCK.defaultBlockState(), start, new Vec3(0.12, 0, 0), 0);
-            compare(helper, trace(helper, true, type, Blocks.HONEY_BLOCK.defaultBlockState(), start, new Vec3(0.12, 0, 0), 0), honey, "honey inset " + type);
+            var motion = new Vec3(0.12, 0, 0);
+            var stone = compare(helper, type, Blocks.STONE.defaultBlockState(), start, motion, false,
+                    "stone side " + type);
+            var honey = compare(helper, type, Blocks.HONEY_BLOCK.defaultBlockState(), start, motion, false,
+                    "honey inset " + type);
             helper.assertTrue(Math.abs(honey.getLast().position().x - stone.getLast().position().x - 0.0625) < 1E-8,
                     "honey side must expose its real 1/16-block inset " + type);
             cases++;
@@ -64,8 +67,8 @@ final class MachineClearanceParity {
         for (int branch : new int[]{-1, 1}) {
             var start = new Vec3(4, 1.01, 4.5 + branch * 0.1);
             var motion = new Vec3(0.16, 0, branch * 0.08);
-            var expected = trace(helper, false, EntityTypes.ITEM, Blocks.STONE.defaultBlockState(), start, motion, 0);
-            compare(helper, trace(helper, true, EntityTypes.ITEM, Blocks.STONE.defaultBlockState(), start, motion, 0), expected, "splitter branch " + branch);
+            var expected = compare(helper, EntityTypes.ITEM, Blocks.STONE.defaultBlockState(), start, motion, false,
+                    "splitter branch " + branch);
             var end = expected.getLast().position();
             helper.assertTrue(end.x > helper.absoluteVec(new Vec3(6, 0, 0)).x
                     && Math.signum(end.z - helper.absoluteVec(new Vec3(0, 0, 4.5)).z) == branch,
@@ -74,8 +77,8 @@ final class MachineClearanceParity {
         }
         for (var type : List.of(EntityTypes.ZOMBIE, EntityTypes.PLAYER)) {
             var start = new Vec3(4.7, 3.4, 4.5);
-            var expected = trace(helper, false, type, Blocks.HONEY_BLOCK.defaultBlockState(), start, new Vec3(0.12, -0.3, 0), 1);
-            compare(helper, trace(helper, true, type, Blocks.HONEY_BLOCK.defaultBlockState(), start, new Vec3(0.12, -0.3, 0), 1), expected, "honey slide " + type);
+            var expected = compare(helper, type, Blocks.HONEY_BLOCK.defaultBlockState(), start,
+                    new Vec3(0.12, -0.3, 0), true, "honey slide " + type);
             helper.assertTrue(expected.stream().anyMatch(s -> s.velocity().y < 0 && s.velocity().y > -0.2),
                     "honey side must actually slow falling " + type);
             cases++;
@@ -83,12 +86,23 @@ final class MachineClearanceParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_MACHINE_CLEARANCES cases={} result=passed", cases);
     }
 
-    private static List<InteractionScene.State> trace(GameTestHelper helper, boolean enabled, EntityType<?> type,
-                                                       BlockState obstacle, Vec3 start, Vec3 motion, int wall) {
+    private static List<InteractionScene.State> compare(GameTestHelper helper, EntityType<?> type,
+            BlockState obstacle, Vec3 start, Vec3 motion, boolean wall, String label) {
+        var expected = VanillaReference.call(() -> trace(helper, type, obstacle, start, motion, wall));
+        var actual = trace(helper, type, obstacle, start, motion, wall);
+        helper.assertValueEqual(actual.size(), expected.size(), label + " trace length");
+        for (int step = 0; step < expected.size(); step++) {
+            actual.get(step).compare(helper, expected.get(step), label + " step=" + step);
+        }
+        return expected;
+    }
+
+    private static List<InteractionScene.State> trace(GameTestHelper helper, EntityType<?> type,
+            BlockState obstacle, Vec3 start, Vec3 motion, boolean wall) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.STONE);
             scene.block(5, 1, 4, obstacle);
-            if (wall != 0) for (int y = 2; y <= 4; y++) scene.block(5, y, 4, obstacle);
+            if (wall) for (int y = 2; y <= 4; y++) scene.block(5, y, 4, obstacle);
             var entity = scene.spawn(type, start);
             entity.setOnGround(false); // Test exact gaps; automatic step-up would route adults over the fixture.
             List<InteractionScene.State> states = new ArrayList<>();
@@ -101,10 +115,5 @@ final class MachineClearanceParity {
             }
             return states;
         }
-    }
-
-    private static void compare(GameTestHelper helper, List<InteractionScene.State> actual,
-                                List<InteractionScene.State> expected, String label) {
-        for (int step = 0; step < expected.size(); step++) actual.get(step).compare(helper, expected.get(step), label + " step=" + step);
     }
 }

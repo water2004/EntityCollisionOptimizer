@@ -9,12 +9,14 @@ benchmarks separate. Each Gradle invocation enables exactly one suite.
 .\gradlew.bat runGameTest -PunitTest
 ```
 
-These tests load Entity Collision Optimizer and exercise focused algorithms, body-table
-contracts, edge cases, and deterministic interaction fixtures. They may call test invokers,
-inspect optimizer state, or compare an optimized operation with a small vanilla oracle in the
-same process. Failures should identify the violated contract precisely.
+Unit GameTests load ECO and can inspect its internal state. The sources live under `src/gametest`.
+Only the manifest under `src/unitTest` enables the reference and observation mixins.
 
-Sources live under `src/gametest`; the entrypoint manifest lives under `src/unitTest`.
+For same-process comparisons, `VanillaReference` scopes the reference path to the call and its
+nested callbacks. It uses Minecraft's section traversal, hard-collision predicate, collider
+collection and shape clipping. Push checks use the vanilla selector and virtual `doPush` calls.
+Probes fail if a reference operation enters the corresponding ECO query, movement or batch path.
+Tests that need real server ticks run in separate processes.
 
 With `-PcompatModsDir=<directory>` containing Lithium, the optional pushable-query contract also
 checks its adapter against vanilla section traversal, including explicit query bounds, captured

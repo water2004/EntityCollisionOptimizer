@@ -5,22 +5,10 @@
   "plugin": "org.edtp.entitycollisionoptimizer.gametest.mixin.GameTestMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "TestBodyFieldConsumersMixin",
-    "BoatPushBoundaryMixin",
-    "AttackStrengthAccessor",
-    "WindChargeTestInvoker",
-    "LivingEntityTestInvoker",
-    "ZombieTestInvoker",
-    "EntityMovementTestInvoker",
-    "EntityVelocityAccessor",
-    "EntityBodyTestAccess",
-    "EntityCollisionInvoker",
-    "PistonProgressAccessor",
     "MovementScanMixin",
     "BlockScanMixin",
     "OwnedMovementScanMixin",
-    "OwnedBlockScanMixin",
-    "MovementCoverageMixin"
+    "OwnedBlockScanMixin"
   ],
   "injectors": {
     "defaultRequire": 1
