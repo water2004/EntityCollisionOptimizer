@@ -34,16 +34,18 @@ final class PositionWriteParity {
                         ((EntityBodyTestAccess) entities.get(i)).eco$rawNeedsSync((i & 1) == 0);
                     }
                     LivingEntity source = entities.get(phase % count);
+                    var targets = VanillaReference.pushableEntities(source);
                     try (var batch = CollisionAccess.of(source).collectPushable(
                         source, null, Team.CollisionRule.ALWAYS)) {
-                        helper.assertValueEqual(batch.size(), count - 1, "late movement candidate count");
+                        helper.assertValueEqual(targets.size(), count - 1, "late movement candidate count");
+                        CollisionContractParity.assertOrder(helper, batch, targets, "late movement");
                         for (int i = 0; i < count; i++) mutate(entities.get(i), phase, i);
                         if (phase >= 6) {
                             // A nested query must leave the outer batch's live positions intact.
                             CollisionContractParity.ordered(helper, source, "nested query after late movement");
                         }
                         List<State> before = snapshot(entities);
-                        for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
+                        for (Entity target : targets) target.push(source);
                         List<State> expected = snapshot(entities);
                         restore(entities, before);
                         int split = batch.size() / 2;

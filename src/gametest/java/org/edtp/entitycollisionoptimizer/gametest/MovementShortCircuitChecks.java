@@ -6,12 +6,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import org.edtp.entitycollisionoptimizer.collision.blocks.EntityMovementCollision;
-import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityCollisionInvoker;
 
-import java.util.ArrayList;
 import java.util.Optional;
 
 /** Independent vanilla geometry plus test-only observation of avoided entity queries. */
@@ -54,15 +50,7 @@ public final class MovementShortCircuitChecks {
     }
 
     private static void check(GameTestHelper helper, Entity entity, Vec3 requested, int expectedQueries, String label) {
-        var bounds = entity.getBoundingBox();
-        var scan = bounds.expandTowards(requested);
-        var shapes = new ArrayList<VoxelShape>();
-        for (Entity target : VanillaEntityQueries.call(() -> entity.level().getEntities(entity, scan.inflate(1e-7)))) {
-            if (!target.isSpectator() && entity.canCollideWith(target)) shapes.add(Shapes.create(target.getBoundingBox()));
-        }
-        entity.level().getBlockCollisions(entity, scan).forEach(shapes::add);
-        Vec3 expected = requested.lengthSqr() == 0 ? requested
-                : EntityCollisionInvoker.eco$collideWithShapes(requested, bounds, shapes);
+        Vec3 expected = VanillaReference.call(() -> VanillaMovementReference.collide(entity, requested));
         observed = entity;
         queries = 0;
         Vec3 actual;
