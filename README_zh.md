@@ -10,7 +10,7 @@
 
 ---
 
-实体碰撞优化（ECO）用于加速 Fabric 服务端的实体查询、推挤和移动碰撞，保留原版的碰撞顺序、队伍规则和挤压伤害机制。玩家连接服务器时无需安装。
+实体碰撞优化（ECO）是一款纯 Java 的 Fabric 服务端模组。它加速实体查询、推挤和移动碰撞，保留原版的碰撞顺序、队伍规则和挤压伤害机制。玩家连接服务器时无需安装。
 
 ## 哪些场景适合使用 ECO？
 
@@ -25,7 +25,7 @@
 <details>
 <summary>测试条件与数据</summary>
 
-三组测试在同一台机器上运行，均使用 Minecraft 26.3、Fabric Loader 0.19.5、Fabric API 0.161.0 和 Microsoft OpenJDK 25.0.2。原版基线仅加载 GameTest 所需组件，另外两组分别加装 Lithium 0.26.2，以及 Lithium 0.26.2 和 ECO 的 Java 版本（提交 `7544e36`）。
+三组测试在同一台机器上运行，均使用 Minecraft 26.3、Fabric Loader 0.19.5、Fabric API 0.161.0 和 Microsoft OpenJDK 25.0.2。原版基线仅加载 GameTest 所需组件，另外两组分别加装 Lithium 0.26.2，以及 Lithium 0.26.2 和 ECO（提交 `7544e36`）。
 
 每组从 100 只僵尸开始，每次增加 100 只，直至 1,500 只。保留生物 AI 和推挤，关闭挤压伤害以维持数量。首档预热 200 tick，此后每档预热 40 tick，再记录连续 80 tick 的服务端耗时。阴影表示第 25 至第 75 百分位。
 
@@ -53,7 +53,7 @@ ECO 按区段将实体碰撞箱的各个坐标存入独立的 Java 数组。在�
 1. 在服务端安装 Fabric Loader 和 Fabric API。
 2. 从 [GitHub Releases](https://github.com/water2004/EntityCollisionOptimizer/releases) 下载对应 Minecraft 版本的 JAR，放入服务端的 `mods` 目录。
 
-纯 Java 实现无需额外的 JVM 参数或配置。运行 `/eco` 可查看当前实现，Java 版显示 `Java SoA`。
+ECO 无需本地库或额外的 JVM 参数。启动服务器后，运行 `/eco`，看到 `Java SoA` 即表示加载成功。
 
 ## 兼容性
 
@@ -69,7 +69,8 @@ ECO 按区段将实体碰撞箱的各个坐标存入独立的 Java 数组。在�
 
 | Minecraft | 分支 | 维护者 |
 | --- | --- | --- |
-| 26.3 | [`main`](https://github.com/water2004/EntityCollisionOptimizer/tree/main) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
+| 26.4.1 | [`main`](https://github.com/water2004/EntityCollisionOptimizer/tree/main) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
+| 26.3 | [`26.3`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.3) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.2 | [`26.2`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.2) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.1.x | [`26.1`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.1) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 1.21.11 | [`1.21.11`](https://github.com/water2004/EntityCollisionOptimizer/tree/1.21.11) | <a href="https://github.com/Byx070531"><img src="https://avatars.githubusercontent.com/u/178852023?v=4&amp;s=80" width="40" height="40" alt="Byx070531"></a> [@Byx070531](https://github.com/Byx070531) |
