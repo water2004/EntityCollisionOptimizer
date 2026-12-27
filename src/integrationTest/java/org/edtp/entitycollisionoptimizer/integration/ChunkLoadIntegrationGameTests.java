@@ -1,5 +1,6 @@
-package org.edtp.entitycollisionoptimizer.gametest;
+package org.edtp.entitycollisionoptimizer.integration;
 
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -20,59 +21,46 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Vanilla vs ECO under 26.2 ticket spreading from a radius-2 FORCED ticket:
- * entity ticking (31), block ticking / weak load (32), loaded-without-tick (33).
- */
-final class ChunkLoadParity {
+/** The same radius-two ticket produces entity-ticking, block-ticking and loaded-only rings. */
+public final class ChunkLoadIntegrationGameTests {
     private static final int WAIT = 24;
     private static final int RADIUS = 2;
     private static final Vec3 PORTAL_VELOCITY = new Vec3(0.35, 0.15, -0.22);
 
-    private ChunkLoadParity() {
-    }
-
-    static void verify(GameTestHelper helper) {
+    @GameTest(maxTicks = 800, padding = 48, environment = "entity_collision_optimizer:chunk_load")
+    public void chunkLoadBoundaries(GameTestHelper helper) {
         Trial trial = new Trial(helper);
-        // Its distinct test environment gives this asynchronous oracle a separate
-        // batch: no other parity test or benchmark can toggle the global backend.
-        var sequence = helper.startSequence();
-        for (boolean optimized : new boolean[]{false, true}) {
-            sequence.thenExecute(() -> trial.guard(() -> trial.begin(optimized, optimized ? 96 : 80, optimized ? 96 : 80)))
-                    .thenWaitUntil(trial::ready).thenExecute(() -> trial.guard(trial::populate));
-            for (int step = 0; step < WAIT; step++) {
-                int tick = step;
-                sequence.thenIdle(1).thenExecute(() -> trial.observe(tick));
-            }
-            sequence.thenExecute(() -> trial.guard(optimized ? trial::compare : trial::captureExpected));
+        var sequence = helper.startSequence()
+                .thenExecute(() -> trial.guard(trial::begin))
+                .thenWaitUntil(trial::ready)
+                .thenExecute(() -> trial.guard(trial::populate));
+        for (int step = 0; step < WAIT; step++) {
+            int tick = step;
+            sequence.thenIdle(1).thenExecute(() -> trial.observe(tick));
         }
-        sequence.thenExecute(() -> { if (!trial.failed) helper.succeed(); });
-        helper.onEachTick(() -> {
-            if (!trial.failed && helper.getTick() >= 790) {
-                trial.reset();
-                helper.assertTrue(false, "chunk fixture readiness timed out");
-            }
-        });
+        sequence.thenExecute(() -> trial.guard(trial::finish));
+        helper.runBeforeTestEnd(trial::close);
     }
 
     private static final class Trial {
         private final GameTestHelper helper;
         private final ServerLevel overworld;
-        private boolean failed;
         private final List<Runnable> cleanup = new ArrayList<>();
-        private ChunkLoadObservation expected;
-        private ChunkPos weak;
-        private ChunkPos strong;
-        private ChunkPos loaded;
-        private ChunkPos netherDest;
-        private ChunkPos portalSource;
+        private final ChunkEntityTrace trace = new ChunkEntityTrace();
+        private final ChunkFixtureBlocks blocks = new ChunkFixtureBlocks();
+        private final ChunkPos strong = new ChunkPos(80, 80);
+        private final ChunkPos weak = new ChunkPos(81, 80);
+        private final ChunkPos loaded = new ChunkPos(82, 80);
+        private final ChunkPos netherDest = new ChunkPos(80, 84);
+        private final ChunkPos portalSource = new ChunkPos(80, 88);
+        private int nextItemId = 3_000_000;
+        private boolean finished;
         private ItemEntity weakItem;
         private ItemEntity strongItem;
         private ItemEntity boundaryItem;
@@ -82,40 +70,26 @@ final class ChunkLoadParity {
         private ItemEntity wallItem;
         private ItemEntity boatItem;
         private Entity weakBoat;
-        private ChunkEntityTrace trace;
-        private ChunkEntityTrace portalTrace;
         private Entity portalEntity;
-        private ChunkFixtureBlocks blocks;
-        private List<DimensionMomentumParity.Observation> transfers;
         private BlockPos lamp;
         private BlockPos idleLamp;
-        private Vec3 portalEndVelocity;
-        private boolean portalKeptEntity;
 
         private Trial(GameTestHelper helper) {
             this.helper = helper;
             this.overworld = helper.getLevel();
         }
 
-        private void begin(boolean optimized, int chunkX, int chunkZ) {
-            reset();
-            strong = new ChunkPos(chunkX, chunkZ);
-            weak = new ChunkPos(chunkX + 1, chunkZ);
-            loaded = new ChunkPos(chunkX + 2, chunkZ);
-            netherDest = new ChunkPos(chunkX, chunkZ + 4);
-            portalSource = new ChunkPos(chunkX, chunkZ + 8);
+        private void begin() {
             force(overworld, strong);
             force(overworld, portalSource);
             force(nether(), netherDest);
         }
 
         private void guard(Runnable action) {
-            if (failed) return;
+            if (finished) return;
             try { action.run(); }
             catch (RuntimeException | Error failure) {
-                failed = true;
-                EntityCollisionOptimizer.LOGGER.error("ECO_CHUNK_STAGE action failed chunk={} tick={}", strong, helper.getTick(), failure);
-                reset();
+                close();
                 throw failure;
             }
         }
@@ -135,25 +109,27 @@ final class ChunkLoadParity {
         }
 
         private void ready() {
-            if (failed) return;
+            if (finished) return;
             helper.assertTrue(overworld.getChunkSource().getChunkNow(strong.x(), strong.z()) != null, "strong chunk");
             helper.assertTrue(overworld.getChunkSource().getChunkNow(weak.x(), weak.z()) != null, "weak chunk");
             helper.assertTrue(overworld.getChunkSource().getChunkNow(loaded.x(), loaded.z()) != null, "loaded chunk");
-            helper.assertTrue(nether().getChunkSource().getChunkNow(netherDest.x(), netherDest.z()) != null, "nether dest");
+            helper.assertTrue(nether().getChunkSource().getChunkNow(netherDest.x(), netherDest.z()) != null,
+                    "nether dest");
             helper.assertTrue(nether().isPositionEntityTicking(netherDest.getWorldPosition()),
                     "nether destination entity ticking ready");
-            helper.assertTrue(overworld.isPositionEntityTicking(portalSource.getWorldPosition()), "portal source ready");
+            helper.assertTrue(overworld.isPositionEntityTicking(portalSource.getWorldPosition()),
+                    "portal source ready");
             BlockPos strongPos = strong.getWorldPosition().offset(8, 70, 8);
             BlockPos weakPos = weak.getWorldPosition().offset(8, 70, 8);
             BlockPos loadedPos = loaded.getWorldPosition().offset(8, 70, 8);
             helper.assertTrue(overworld.shouldTickBlocksAt(weakPos), "weak chunk must block-tick");
             helper.assertTrue(!overworld.isPositionEntityTicking(weakPos), "weak chunk must not entity-tick");
             helper.assertTrue(overworld.isPositionEntityTicking(strongPos), "strong chunk must entity-tick");
-            helper.assertTrue(!overworld.shouldTickBlocksAt(loadedPos), "loaded-without-tick chunk must not block-tick");
+            helper.assertTrue(!overworld.shouldTickBlocksAt(loadedPos),
+                    "loaded-without-tick chunk must not block-tick");
         }
 
         private void populate() {
-            blocks = new ChunkFixtureBlocks();
             cleanup.add(blocks::close);
             lamp = platform(overworld, weak, 4, 4);
             idleLamp = platform(overworld, loaded, 4, 4);
@@ -176,9 +152,7 @@ final class ChunkLoadParity {
             cleanup.add(weakBoat::discard);
             boatItem = item(strong, 15.2, 3.2, 10.5, new Vec3(0.45, 0, 0));
             boatItem.setNoGravity(true);
-            trace = new ChunkEntityTrace();
-            portalTrace = new ChunkEntityTrace();
-            portalEndVelocity = portal();
+            portal();
         }
 
         private void observe(int tick) {
@@ -190,50 +164,53 @@ final class ChunkLoadParity {
                     returningItem.move(MoverType.PISTON, new Vec3(-0.5, 0, 0));
                     unloadItem.move(MoverType.PISTON, new Vec3(0.5, 0, 0));
                 }
-                trace.record(block(strong, 0, 0, 0), strongItem, weakItem, boundaryItem,
-                        unloadItem, returningItem, loadedItem, wallItem, boatItem, weakBoat);
-                portalTrace.record(block(netherDest, 0, 0, 0), portalEntity);
+                trace.record(strongItem, weakItem, boundaryItem, unloadItem, returningItem,
+                        loadedItem, wallItem, boatItem, weakBoat, portalEntity);
             });
         }
 
-        private Vec3 portal() {
+        private void portal() {
             ServerLevel nether = nether();
             Vec3 destination = block(netherDest, 8.5, 4.0, 8.5);
             blocks.room(nether, netherDest);
             // A return teleport adds destination tickets. Keep those tickets away
             // from the strong/weak/loaded rings whose levels are under test.
             blocks.room(overworld, portalSource);
-            transfers = DimensionMomentumParity.capture(helper, overworld, nether,
+            DimensionTransfers.record(helper, trace, overworld, nether,
                     block(portalSource, 8.5, 0, 8.5), block(netherDest, 8.5, 0, 8.5));
             ItemEntity projectile = item(strong, 4.5, 4.0, 4.5, PORTAL_VELOCITY);
             Entity teleported = projectile.teleport(new TeleportTransition(
                     nether, destination, PORTAL_VELOCITY, 0.0F, 0.0F, Set.of(), TeleportTransition.DO_NOTHING));
             helper.assertTrue(teleported != null, "portal teleport");
-            portalKeptEntity = teleported == projectile;
             portalEntity = teleported;
             if (teleported != projectile) cleanup.add(teleported::discard);
-            return teleported.getDeltaMovement();
+            helper.assertTrue(teleported.getDeltaMovement().distanceToSqr(PORTAL_VELOCITY) <= 1e-24,
+                    "portal must preserve momentum");
+            trace.recordTransfer(projectile, teleported);
         }
 
-        private void captureExpected() {
-            expected = snapshot();
-            reset();
-        }
-
-        private void compare() {
-            try {
-                snapshot().compare(helper, expected, WAIT, PORTAL_VELOCITY);
-            } finally {
-                reset();
-            }
-            EntityCollisionOptimizer.LOGGER.info(
-                    "ECO_CHUNK_LOAD_PARITY wait={} trace_entities=10 dimension_observations=96 weak_block_collision=true weak_boat_collision=true weak_to_strong=true weak_to_loaded=true weak_lamp=true idle_lamp=false portal_velocity={} result=passed",
-                    WAIT, PORTAL_VELOCITY);
-        }
-
-        private ChunkLoadObservation snapshot() {
-            return new ChunkLoadObservation(trace, portalTrace, transfers,
-                    powered(lamp), powered(idleLamp), portalEndVelocity, portalKeptEntity);
+        private void finish() {
+            double edge = weak.getWorldPosition().getX();
+            helper.assertTrue(powered(lamp), "weak-load redstone must run");
+            helper.assertTrue(!powered(idleLamp), "loaded-without-tick redstone must not run");
+            helper.assertTrue(weakItem.getY() > strongItem.getY() + 1.0,
+                    "weak item stays frozen while strong item falls");
+            helper.assertTrue(boundaryItem.getX() >= edge
+                            && boundaryItem.tickCount > 0 && boundaryItem.tickCount < WAIT,
+                    "entity must stop ticking after entering the weak chunk");
+            helper.assertTrue(returningItem.getX() < edge && returningItem.tickCount > 0,
+                    "weak-to-strong piston displacement must reactivate entity ticking");
+            helper.assertTrue(unloadItem.getX() >= edge + 16 && unloadItem.tickCount == 0,
+                    "weak-to-loaded displacement must cross the boundary without ticking");
+            helper.assertValueEqual(loadedItem.tickCount, 0, "loaded-only entity remains frozen");
+            helper.assertTrue(wallItem.getX() > edge - 0.6 && wallItem.getX() < edge,
+                    "strong entity must collide with weak chunk block");
+            helper.assertTrue(boatItem.getX() > edge - 0.8 && boatItem.getX() < edge,
+                    "strong entity must collide with non-ticking boat");
+            helper.assertValueEqual(weakBoat.tickCount, 0, "weak collision target must not tick");
+            CrossProcessTrace.verify(helper, "chunk-load", trace.bytes());
+            close();
+            helper.succeed();
         }
 
         private BlockPos platform(ServerLevel level, ChunkPos chunk, int localX, int localZ) {
@@ -267,7 +244,10 @@ final class ChunkLoadParity {
 
         private ItemEntity item(ChunkPos chunk, double localX, double localY, double localZ, Vec3 velocity) {
             Vec3 position = block(chunk, localX, localY, localZ);
-            ItemEntity entity = new ItemEntity(overworld, position.x, position.y, position.z, new ItemStack(Items.STONE));
+            ItemEntity entity = new ItemEntity(overworld, position.x, position.y, position.z,
+                    new ItemStack(Items.STONE));
+            // Grounded items stagger low-speed movement by (tickCount + id) % 4.
+            entity.setId(nextItemId++);
             entity.setNeverPickUp();
             entity.setUnlimitedLifetime();
             entity.setNoGravity(false);
@@ -284,12 +264,10 @@ final class ChunkLoadParity {
             return new Vec3(origin.getX() + localX, 70 + localY, origin.getZ() + localZ);
         }
 
-        private void reset() {
-            for (int index = cleanup.size() - 1; index >= 0; index--) cleanup.get(index).run();
+        private void close() {
+            finished = true;
+            cleanup.reversed().forEach(Runnable::run);
             cleanup.clear();
-            weakItem = strongItem = boundaryItem = unloadItem = null;
-            lamp = idleLamp = null;
         }
     }
-
 }
