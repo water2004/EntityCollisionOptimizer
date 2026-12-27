@@ -2,7 +2,7 @@ package org.edtp.entitycollisionoptimizer.mixin;
 
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.world.scores.PlayerTeam;
-import org.edtp.entitycollisionoptimizer.collision.CollisionRevisions;
+import org.edtp.entitycollisionoptimizer.collision.CollisionTeams;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -13,8 +13,8 @@ public abstract class PlayerTeamMixin {
     @Inject(method = "setCollisionRule", at = @At("RETURN"))
     private void eco$onSetCollisionRule(CallbackInfo ci) {
         PlayerTeam self = (PlayerTeam) (Object) this;
-        if (self.getScoreboard() instanceof ServerScoreboard) {
-            CollisionRevisions.invalidateTeams();
+        if (self.getScoreboard() instanceof ServerScoreboard scoreboard) {
+            ((CollisionTeams) scoreboard).eco$invalidateTeams();
         }
     }
 }
