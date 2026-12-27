@@ -63,7 +63,7 @@ public abstract class PalettedContainerMixin<T> implements CollisionBlockMask {
             // A different writer may already have replaced the callback's value while
             // this hook waited. Publish the palette's current cell, never that old argument.
             BlockState current = (BlockState) get(index & 15, index >>> 8, (index >>> 4) & 15);
-            rows.update(index, eco$flags(current));
+            rows.updateKnownRow(index, eco$flags(current));
         }
     }
 

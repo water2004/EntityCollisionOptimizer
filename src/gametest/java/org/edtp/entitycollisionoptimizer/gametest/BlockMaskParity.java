@@ -49,7 +49,9 @@ final class BlockMaskParity {
         }
         // Writes into a still-cold row must be visible when it is decoded for the first time.
         var cold = states.copy();
+        var rows = ((CollisionBlockMask) cold).eco$collisionRows(0, 0, 0, 0);
         cold.getAndSetUnchecked(15, 15, 15, Blocks.OAK_FENCE.defaultBlockState());
+        helper.assertTrue(!rows.known(255), "a write outside the decoded rectangle must leave that row cold");
         checkRow(helper, cold, 15, 15);
         BlockRowIndexCost.measure(states);
     }
