@@ -18,6 +18,7 @@ import org.edtp.entitycollisionoptimizer.collision.entity.EntityQueryProbe;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.identitySet;
 import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.spawnEntity;
@@ -25,6 +26,7 @@ import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.sp
 
 /** Independent untyped-query oracle and contracts for the index query path. */
 final class EntityQueryParity {
+    private static final EntityTypeTest<Entity, Entity> ALL = EntityTypeTest.forClass(Entity.class);
     private static final EntityTypeTest<Entity, Zombie> ZOMBIES = EntityTypeTest.forClass(Zombie.class);
 
     private EntityQueryParity() {
@@ -69,6 +71,7 @@ final class EntityQueryParity {
             // The fault probe and reference scope must both be restored before other tests run.
             helper.assertTrue(!VanillaReference.active(), "reference query scope must not leak");
             assertMatches(helper, trace(level, query, fixtures.getFirst()), expected);
+            verifyLiveBounds(helper, fixtures.get(1), fixtures.get(4));
             EntityCollisionOptimizer.LOGGER.info(
                     "ECO_ENTITY_QUERY_PARITY entities={} typed_hybrid=true reentrant=true mutations=6 result=passed",
                     actual.all.size()
@@ -77,6 +80,53 @@ final class EntityQueryParity {
             padding.forEach(Entity::discard);
             for (Entity fixture : fixtures) fixture.discard();
         }
+    }
+
+    private static void verifyLiveBounds(GameTestHelper helper, Entity first, Entity later) {
+        // Stay inside the padded section. Moving a member must not change section order.
+        var section = SectionPos.of(first);
+        int z = section.minBlockZ() + (first.getZ() < section.minBlockZ() + 8 ? 12 : 4);
+        Vec3 inside = new Vec3(section.minBlockX() + 8, section.minBlockY() + 8, z);
+        Vec3 outside = inside.add(3, 0, 0);
+        first.setPos(inside);
+        AABB box = first.getBoundingBox().inflate(.05);
+        Vec3 center = first.getBoundingBox().getCenter();
+        var level = helper.getLevel();
+        for (boolean typed : new boolean[]{false, true}) {
+            later.setPos(outside);
+            for (AABB thin : List.of(new AABB(center, center),
+                    new AABB(center.add(0, -.1, -.1), center.add(0, .1, .1)),
+                    new AABB(center.add(0, 0, -.1), center.add(0, 0, .1)))) {
+                var expected = VanillaReference.call(() -> query(level, typed, thin, entity -> true));
+                helper.assertValueEqual(expected, List.of(first), "a point inside the entity intersects its bounds");
+                try (var probe = new EntityQueryProbe()) {
+                    helper.assertValueEqual(query(level, typed, thin, entity -> true), expected, "zero-width scan");
+                    helper.assertValueEqual(probe.calls(), 1, "zero-width scan must reach the dense index");
+                }
+            }
+            for (boolean enter : new boolean[]{false, true}) {
+                Vec3 start = enter ? outside : inside;
+                Vec3 end = enter ? inside : outside;
+                Predicate<Entity> moveLater = entity -> {
+                    if (entity == first) later.setPos(end);
+                    return true;
+                };
+                later.setPos(start);
+                var expected = VanillaReference.call(() -> query(level, typed, box, moveLater));
+                helper.assertValueEqual(expected, enter ? List.of(first, later) : List.of(first),
+                        "vanilla checks bounds after the preceding callback");
+                later.setPos(start);
+                try (var probe = new EntityQueryProbe()) {
+                    helper.assertValueEqual(query(level, typed, box, moveLater), expected,
+                            "callback moves a later member, typed=" + typed + " enter=" + enter);
+                    helper.assertValueEqual(probe.calls(), 1, "callback scan must reach the dense index");
+                }
+            }
+        }
+    }
+
+    private static List<Entity> query(ServerLevel level, boolean typed, AABB box, Predicate<Entity> predicate) {
+        return typed ? level.getEntities(ALL, box, predicate) : level.getEntities((Entity) null, box, predicate);
     }
 
     /** Client and other non-server stores share this class but must retain their own query path. */

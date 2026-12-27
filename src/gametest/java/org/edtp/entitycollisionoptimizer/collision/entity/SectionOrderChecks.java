@@ -35,6 +35,7 @@ public final class SectionOrderChecks {
                     case 2 -> { body.x ^= -1; body.y ^= -1; body.z ^= -1; }
                     case 3 -> {
                         context.removeEntity(id);
+                        body.hard = !body.hard;
                         insert(context, id, body);
                         body.order = ++nextOrder;
                         reinserted = true;
@@ -42,7 +43,6 @@ public final class SectionOrderChecks {
                     case 4 -> {
                         body.selectable = !body.selectable;
                         body.passenger = !body.passenger;
-                        body.hard = !body.hard;
                     }
                     case 5 -> {
                         context.blockRevisionAtQuery++;
@@ -56,9 +56,9 @@ public final class SectionOrderChecks {
                 if (!reinserted && (body.x != previousX || body.y != previousY || body.z != previousZ)) {
                     body.order = ++nextOrder;
                 }
-                IndexUpdateFixture.update(context, id, body.box, body.x, body.y, body.z,
-                        body.selectable, body.passenger, true, true,
-                        null, CollisionRule.ALWAYS, body.hard);
+                context.updateEntityBounds(id, body.box);
+                metadata(context, id, body);
+                context.updateEntitySection(id, SectionPos.asLong(body.x, body.y, body.z));
                 // Repeated queries with different sources share the same ordered cell state.
                 for (int repeat = 0; repeat < 3; repeat++) for (int source = 0; source < count; source++) {
                     compare(helper, context, bodies, source, "step=" + step + " repeat=" + repeat);
@@ -70,7 +70,7 @@ public final class SectionOrderChecks {
     private static void compare(GameTestHelper helper, SpatialIndex context, Body[] bodies, int source, String label) {
         metadata(context, source, bodies[source]);
         var unique = new HashSet<Integer>();
-        QueryResult result = context.queryPushable(bodies[source].box, source, null, CollisionRule.ALWAYS, true, 0,
+        PushQuery result = context.queryPushable(bodies[source].box, source, null, CollisionRule.ALWAYS, true, 0,
                 (id, fields, epoch) -> {
                     helper.assertTrue(unique.add(id), "duplicate metadata miss " + label);
                     metadata(context, id, bodies[id]);
@@ -108,9 +108,7 @@ public final class SectionOrderChecks {
             }
             expected.sort(Comparator.<Integer>comparingLong(id -> SectionPos.asLong(bodies[id].x, bodies[id].y, bodies[id].z))
                     .thenComparingLong(id -> bodies[id].order));
-            var hardResult = context.queryHard(query, source, hardOnly);
-            actual.clear();
-            for (int i = 0; i < hardResult.size(); i++) actual.add(hardResult.get(i));
+            actual = IndexUpdateFixture.intersections(context, query, source, hardOnly);
             helper.assertValueEqual(actual, expected, "hard candidate order hardOnly=" + hardOnly + " " + label);
         }
     }
@@ -130,12 +128,12 @@ public final class SectionOrderChecks {
     }
 
     private static void metadata(SpatialIndex context, int id, Body body) {
-        IndexUpdateFixture.metadata(context, id, body.selectable, body.passenger,
-                true, true, null, CollisionRule.ALWAYS, body.hard);
+        IndexUpdateFixture.metadata(context, id, body.selectable, body.passenger, null, CollisionRule.ALWAYS);
     }
 
     private static void insert(SpatialIndex context, int id, Body body) {
-        context.insertEntity(id, body.box, SectionPos.asLong(body.x, body.y, body.z), body.hard, false);
+        context.insertEntity(id, body.box, SectionPos.asLong(body.x, body.y, body.z),
+                SectionMembers.BATCH_PUSH | (body.hard ? SectionMembers.HARD : 0));
     }
 
     private static final class Body {

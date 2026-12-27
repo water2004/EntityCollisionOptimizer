@@ -1,4 +1,4 @@
-package org.edtp.entitycollisionoptimizer.gametest;
+package org.edtp.entitycollisionoptimizer.collision.entity;
 
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -6,11 +6,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.phys.Vec3;
-import org.edtp.entitycollisionoptimizer.collision.entity.CollisionBehavior;
 
 /** Explicit fixture expectations: each override changes only its corresponding capability. */
-final class PushCapabilitiesChecks {
-    static void verify(GameTestHelper helper) {
+public final class PushCapabilitiesChecks {
+    public static void verify(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Zombie ordinary = new Zombie(EntityType.ZOMBIE, level);
         expect(helper, ordinary, true, true);

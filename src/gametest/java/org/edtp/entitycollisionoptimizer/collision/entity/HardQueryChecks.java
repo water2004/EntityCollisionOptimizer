@@ -3,7 +3,6 @@ package org.edtp.entitycollisionoptimizer.collision.entity;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.scores.Team.CollisionRule;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 
 import java.util.ArrayList;
@@ -17,7 +16,7 @@ public final class HardQueryChecks {
         AABB player = new AABB(-0.3, 64, -0.3, 0.3, 65.8, 0.3);
         try (var context = new SpatialIndex()) {
             for (boolean hardOnly : new boolean[]{true, false}) {
-                helper.assertValueEqual(context.queryHard(player, -1, hardOnly).size(),
+                helper.assertValueEqual(IndexUpdateFixture.intersections(context, player, -1, hardOnly).size(),
                         0, "spawn query in empty world");
             }
         }
@@ -28,17 +27,17 @@ public final class HardQueryChecks {
         int queries = 0;
         for (int count : new int[]{2, 8, 20}) {
             try (var context = new SpatialIndex()) {
-                IndexUpdateFixture.initialize(context, count);
                 for (int phase = 0; phase < 36; phase++) {
                     Body[] bodies = bodies(count, phase);
                     for (int id = 0; id < count; id++) {
                         Body b = bodies[id];
-                        IndexUpdateFixture.update(context, id, b.box, b.x, b.y, b.z,
-                                true, false, true, true, null, CollisionRule.ALWAYS, b.hard);
+                        if (phase != 0) context.removeEntity(id);
+                        context.insertEntity(id, b.box, SectionPos.asLong(b.x, b.y, b.z),
+                                b.hard ? SectionMembers.HARD : 0);
                     }
                     AABB scan = scan(bodies[0].box, phase);
-                    compare(helper, context, bodies, scan, true, count, phase);
-                    compare(helper, context, bodies, scan, false, count, phase);
+                    compare(helper, context, bodies, scan, true, phase);
+                    compare(helper, context, bodies, scan, false, phase);
                     queries += 2;
                 }
             }
@@ -53,17 +52,15 @@ public final class HardQueryChecks {
         AABB scan = box.inflate(.1);
         try (var context = new SpatialIndex()) {
             for (int id = 0; id < 620; id++) {
-                context.insertEntity(id, box, SectionPos.asLong(0, 0, 0), id % 31 == 0, false);
+                context.insertEntity(id, box, SectionPos.asLong(0, 0, 0), id % 31 == 0 ? SectionMembers.HARD : 0);
             }
             // Both query paths must retain AABB's strict comparisons, including NaN rejection.
             context.insertEntity(620, new AABB(Double.NaN, 0, 0, Double.NaN, 1, 1),
-                    SectionPos.asLong(0, 0, 0), true, false);
+                    SectionPos.asLong(0, 0, 0), SectionMembers.HARD);
             for (boolean hardOnly : new boolean[]{true, false}) {
                 List<Integer> expected = new ArrayList<>();
                 for (int id = 0; id < 620; id++) if (!hardOnly || id % 31 == 0) expected.add(id);
-                var result = context.queryHard(scan, -1, hardOnly);
-                List<Integer> actual = new ArrayList<>();
-                for (int index = 0; index < result.size(); index++) actual.add(result.get(index));
+                var actual = IndexUpdateFixture.intersections(context, scan, -1, hardOnly);
                 helper.assertValueEqual(actual, expected, "dense hard subset hardOnly=" + hardOnly);
             }
         }
@@ -104,8 +101,8 @@ public final class HardQueryChecks {
     }
 
     private static void compare(GameTestHelper helper, SpatialIndex context, Body[] bodies,
-                                AABB scan, boolean hardOnly, int capacity, int phase) {
-        var result = context.queryHard(scan, 0, hardOnly);
+                                AABB scan, boolean hardOnly, int phase) {
+        var actual = IndexUpdateFixture.intersections(context, scan, 0, hardOnly);
         Set<Integer> expected = new HashSet<>();
         for (int id = 1; id < bodies.length; id++) {
             Body body = bodies[id];
@@ -117,8 +114,6 @@ public final class HardQueryChecks {
                     && body.z >= SectionPos.posToSectionCoord(scan.minZ - 2.0)
                     && body.z <= SectionPos.posToSectionCoord(scan.maxZ + 2.0)) expected.add(id);
         }
-        List<Integer> actual = new ArrayList<>();
-        for (int i = 0; i < result.size(); i++) actual.add(result.get(i));
         helper.assertTrue(new HashSet<>(actual).equals(expected) && actual.size() == expected.size(),
                 "hard query phase=" + phase + " hardOnly=" + hardOnly
                         + " expected=" + expected + " actual=" + actual);

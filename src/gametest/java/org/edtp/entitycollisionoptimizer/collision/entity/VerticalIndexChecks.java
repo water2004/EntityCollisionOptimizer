@@ -17,7 +17,6 @@ public final class VerticalIndexChecks {
         int queries = 0;
         for (int count : new int[]{2, 8, 20}) {
             try (var context = new SpatialIndex()) {
-                IndexUpdateFixture.initialize(context, count);
                 for (int anchor : new int[]{-17, -4, -1, 0, 1, 15, 16}) {
                     for (int phase = 0; phase < 9; phase++) {
                         AABB[] boxes = new AABB[count];
@@ -29,18 +28,16 @@ public final class VerticalIndexChecks {
                             }
                             // Tall targets span multiple floors; small targets touch exact integer faces.
                             double height = id % 5 == 0 ? 5.0 : id % 2 == 0 ? 1.0 : 1.95;
-                            // Stagger X/Z too, so ownership and heap repair merge different cell streams.
+                            // Vary horizontal overlap independently of height.
                             double x = -0.3 + (id % 3) * 0.2;
                             double z = -0.3 + (id / 3 % 3) * 0.2;
                             boxes[id] = new AABB(x, y, z, x + 0.6, y + height, z + 0.6);
                         }
-                        for (int id = 0; id < count; id++) context.removeEntity(id);
                         for (int id = count - 1; id >= 0; id--) {
                             double y = boxes[id].minY;
-                            IndexUpdateFixture.insert(context, id, boxes[id], 0, section(y), 0);
-                            IndexUpdateFixture.metadata(context, id,
-                                    true, false, true, true, null, CollisionRule.ALWAYS,
-                                    id % 2 == 0);
+                            context.insertEntity(id, boxes[id], SectionPos.asLong(0, section(y), 0),
+                                    id % 2 == 0 ? SectionMembers.HARD : 0);
+                            IndexUpdateFixture.metadata(context, id, true, false, null, CollisionRule.ALWAYS);
                         }
                         for (int source = 0; source < count; source++) {
                             AABB box = boxes[source];
@@ -58,7 +55,8 @@ public final class VerticalIndexChecks {
                                     .thenComparingInt(id -> count - id));
                             String label = "anchor=" + anchor
                                     + " phase=" + phase + " source=" + source;
-                            equalSet(helper, context.queryEntities(box), overlaps, label);
+                            equalSet(helper, IndexUpdateFixture.intersections(context, box, -1, false),
+                                    overlaps, label);
                             helper.assertValueEqual(ids(context.queryPushable(box, source, null, CollisionRule.ALWAYS, true, 0, IndexUpdateFixture.RESOLVED)),
                                     pushable, "ordered vertical push " + label);
                             for (boolean hardOnly : new boolean[]{false, true}) {
@@ -68,11 +66,12 @@ public final class VerticalIndexChecks {
                                     if (id != source && (!hardOnly || id % 2 == 0)
                                             && scan.intersects(boxes[id])) expected.add(id);
                                 }
-                                equalSet(helper, context.queryHard(scan, source, hardOnly),
+                                equalSet(helper, IndexUpdateFixture.intersections(context, scan, source, hardOnly),
                                         expected, "vertical hard sweep " + label);
                             }
                             queries += 4;
                         }
+                        for (int id = 0; id < count; id++) context.removeEntity(id);
                     }
                 }
             }
@@ -84,15 +83,14 @@ public final class VerticalIndexChecks {
 
     private static int section(double y) { return SectionPos.posToSectionCoord(y); }
 
-    private static List<Integer> ids(QueryResult result) {
+    private static List<Integer> ids(PushQuery result) {
         List<Integer> ids = new ArrayList<>();
         for (int i = 0; i < result.size(); i++) ids.add(result.get(i));
         return ids;
     }
 
-    private static void equalSet(GameTestHelper helper, QueryResult result,
+    private static void equalSet(GameTestHelper helper, List<Integer> actual,
                                  List<Integer> expected, String label) {
-        List<Integer> actual = ids(result);
         helper.assertTrue(actual.size() == expected.size() && new HashSet<>(actual).equals(new HashSet<>(expected)),
                 label + " expected=" + expected + " actual=" + actual);
     }
