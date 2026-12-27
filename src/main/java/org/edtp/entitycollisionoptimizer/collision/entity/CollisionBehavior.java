@@ -5,7 +5,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /** Method overrides determine which shortcuts are valid for every instance of an entity class. */
-public record CollisionBehavior(boolean derivedTeam, boolean potentialHardCollider, boolean checksOnlyHardColliders,
+record CollisionBehavior(boolean derivedTeam, boolean potentialHardCollider, boolean checksOnlyHardColliders,
     boolean batchPushSource, boolean batchPushTarget) {
 
     private static final ClassValue<CollisionBehavior> BY_CLASS = new ClassValue<>() {
@@ -33,8 +33,14 @@ public record CollisionBehavior(boolean derivedTeam, boolean potentialHardCollid
         }
     };
 
-    public static CollisionBehavior of(Entity entity) {
+    static CollisionBehavior of(Entity entity) {
         return BY_CLASS.get(entity.getClass());
+    }
+
+    int memberFlags() {
+        return (derivedTeam ? SectionMembers.DERIVED_TEAM : 0)
+                | (potentialHardCollider ? SectionMembers.HARD : 0)
+                | (batchPushTarget ? SectionMembers.BATCH_PUSH : 0);
     }
 
     // doPush is protected. An override on any intermediate superclass needs live dispatch.

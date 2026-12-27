@@ -88,27 +88,21 @@ final class SectionMasks {
         }
     }
 
-    int scanPushable(SectionMembers section, AABB box, int excludedBody, int start, QueryResult result) {
-        // Every group uses the same section-relative bins, including after a metadata callback.
-        int minX = bin(box.minX, originX), maxX = bin(box.maxX, originX);
-        int minY = WIDTH + bin(box.minY, originY), maxY = WIDTH + bin(box.maxY, originY);
-        int minZ = 2 * WIDTH + bin(box.minZ, originZ), maxZ = 2 * WIDTH + bin(box.maxZ, originZ);
-        long remaining = -1L << start;
-        for (int group = start & -Long.SIZE; group < section.size; group += Long.SIZE) {
-            int base = offset(group);
-            long hits = words[base + ACTIVE] & remaining;
-            remaining = -1L;
-            if (hits == 0) continue;
-            hits &= range(base + minY, base + maxY);
-            if (hits == 0) continue;
-            hits &= range(base + minX, base + maxX) & range(base + minZ, base + maxZ);
-            while (hits != 0) {
-                int member = group + Long.numberOfTrailingZeros(hits);
-                if (!result.tryCollectPushable(section, member, box, excludedBody)) return member;
-                hits &= hits - 1;
-            }
-        }
-        return section.size;
+    record Bins(int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {}
+
+    Bins bins(AABB box) {
+        return new Bins(bin(box.minX, originX), bin(box.maxX, originX),
+                WIDTH + bin(box.minY, originY), WIDTH + bin(box.maxY, originY),
+                2 * WIDTH + bin(box.minZ, originZ), 2 * WIDTH + bin(box.maxZ, originZ));
+    }
+
+    long candidates(int group, Bins bins) {
+        int base = offset(group);
+        long hits = words[base + ACTIVE];
+        if (hits == 0) return 0;
+        hits &= range(base + bins.minY, base + bins.maxY);
+        if (hits == 0) return 0;
+        return hits & range(base + bins.minX, base + bins.maxX) & range(base + bins.minZ, base + bins.maxZ);
     }
 
     private long range(int start, int end) {
