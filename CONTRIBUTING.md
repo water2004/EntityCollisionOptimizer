@@ -18,7 +18,7 @@ Use JDK 25. Under `src/main/java`, `collision/entity` handles entity indexing an
 
 Enable one test suite per Gradle invocation. Benchmarks are available through `-Pbenchmark`; see [TESTING.md](TESTING.md) for workloads and suite boundaries.
 
-`main` targets Minecraft 26.4.1. Use `26.3`, `26.2` and `26.1` for Minecraft 26.3, 26.2 and 26.1.x respectively. Shared fixes should reach all affected branches without replacing their version-specific APIs or metadata.
+`main` targets Minecraft 26.4.x. Use `26.3`, `26.2` and `26.1` for Minecraft 26.3, 26.2 and 26.1.x respectively. Shared fixes should reach all affected branches without replacing their version-specific APIs or metadata.
 
 ### Performance profiling
 

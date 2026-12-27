@@ -85,7 +85,7 @@ under `vanilla-gametest/src/main/resources`.
 Benchmarks measure workloads and validate only the benchmark fixture itself. They are not counted
 as correctness tests and use the entrypoint manifest under `src/benchmarkTest`.
 
-The GameTest server in Minecraft 26.3 and 26.4.1 selects `minecraft:flat_all_dimensions`, so the world-preset
+The GameTest server in Minecraft 26.3 and 26.4.x selects `minecraft:flat_all_dimensions`, so the world-preset
 override uses `flat_all_dimensions.json` to include the empty-layer `benchmark_void` dimension.
 Minecraft 26.1 and 26.2 select `minecraft:flat` and use `flat.json`.
 

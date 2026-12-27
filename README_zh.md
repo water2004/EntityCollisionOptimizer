@@ -43,9 +43,9 @@ ECO 按区段将实体碰撞箱的各个坐标存入独立的 Java 数组。在�
 
 | 组件 | 要求 |
 | --- | --- |
-| Minecraft | 26.4.1 |
+| Minecraft | 26.4.x |
 | 模组加载器 | Fabric Loader 0.20.0 或更高版本 |
-| 依赖 | Fabric API 0.169.3 或更高的 26.4.1 兼容版本 |
+| 依赖 | Fabric API 0.169.3 或更高的 26.4.x 兼容版本 |
 | Java | 25 |
 
 ## 安装
@@ -69,7 +69,7 @@ ECO 无需本地库或额外的 JVM 参数。启动服务器后，运行 `/eco`�
 
 | Minecraft | 分支 | 维护者 |
 | --- | --- | --- |
-| 26.4.1 | [`main`](https://github.com/water2004/EntityCollisionOptimizer/tree/main) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
+| 26.4.x | [`main`](https://github.com/water2004/EntityCollisionOptimizer/tree/main) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.3 | [`26.3`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.3) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.2 | [`26.2`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.2) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.1.x | [`26.1`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.1) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |

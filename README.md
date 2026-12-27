@@ -43,9 +43,9 @@ ECO processes consecutive vanilla pushes in batches. Each velocity change is vis
 
 | Component | Requirement |
 | --- | --- |
-| Minecraft | 26.4.1 |
+| Minecraft | 26.4.x |
 | Mod loader | Fabric Loader 0.20.0 or newer |
-| Dependency | A Minecraft 26.4.1-compatible Fabric API 0.169.3 or newer |
+| Dependency | A Minecraft 26.4.x-compatible Fabric API 0.169.3 or newer |
 | Java | 25 |
 
 ## Installation
@@ -69,7 +69,7 @@ Please report reproducible problems through the [issue tracker](https://github.c
 
 | Minecraft | Branch | Maintainer |
 | --- | --- | --- |
-| 26.4.1 | [`main`](https://github.com/water2004/EntityCollisionOptimizer/tree/main) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
+| 26.4.x | [`main`](https://github.com/water2004/EntityCollisionOptimizer/tree/main) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.3 | [`26.3`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.3) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.2 | [`26.2`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.2) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
 | 26.1.x | [`26.1`](https://github.com/water2004/EntityCollisionOptimizer/tree/26.1) | <a href="https://github.com/water2004"><img src="https://avatars.githubusercontent.com/u/64115064?v=4&amp;s=80" width="40" height="40" alt="water2004"></a> [@water2004](https://github.com/water2004) |
