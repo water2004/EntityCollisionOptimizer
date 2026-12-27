@@ -10,7 +10,10 @@ public final class CollisionRows {
     private final long[] masks = new long[256];
     private final long[] known = new long[4];
 
-    public boolean known(int row) { return ((long) LONG.getAcquire(known, row >>> 6) & (1L << (row & 63))) != 0; }
+    public boolean known(int row) {
+        return ((long) LONG.getAcquire(known, row >>> 6) & (1L << (row & 63))) != 0;
+    }
+
     public boolean knownRectangle(int minY, int maxY, int minZ, int maxZ) {
         long zMask = ((1L << (maxZ - minZ + 1)) - 1) << minZ;
         for (int y = minY; y <= maxY; y++) {
@@ -19,15 +22,18 @@ public final class CollisionRows {
         }
         return true;
     }
+
     public void initialize(int row, long bits) {
         LONG.setRelease(masks, row, bits);
         int word = row >>> 6;
         LONG.setRelease(known, word, known[word] | (1L << (row & 63)));
     }
+
     public long masks(int row) { return (long) LONG.getAcquire(masks, row); }
-    public void update(int index, long flags) {
+
+    // The palette writer checks row presence under its monitor before looking up the current state.
+    public void updateKnownRow(int index, long flags) {
         int row = index >>> 4;
-        if (!known(row)) return;
         int bit = index & 15;
         long positions = 0x0001_0001_0001L << bit;
         LONG.setRelease(masks, row, (masks[row] & ~positions) | (flags << bit));

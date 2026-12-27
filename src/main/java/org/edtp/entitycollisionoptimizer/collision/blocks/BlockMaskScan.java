@@ -23,8 +23,8 @@ final class BlockMaskScan implements AutoCloseable {
     private int rowStartX, rowIndex, planeShift;
     private long remainingMask;
     private CollisionRows sectionRows;
+    private LevelChunkSection section;
     // Current candidate in world coordinates.
-    LevelChunkSection section;
     int x, y, z;
 
     private BlockMaskScan() {}
@@ -38,9 +38,12 @@ final class BlockMaskScan implements AutoCloseable {
         return section.getBlockState(x & 15, y & 15, z & 15);
     }
 
-    private int sectionIndex(int sectionX, int sectionY, int sectionZ) {
-        int layer = (sectionZ - (minZ >> 4)) * sectionHeight + sectionY - (minY >> 4);
-        return layer * sectionWidth + sectionX - (minX >> 4);
+    private int sectionLayer(int sectionZ) {
+        return (sectionZ - (minZ >> 4)) * sectionHeight;
+    }
+
+    private int firstColumn(int layer, int sectionY) {
+        return (layer + sectionY - (minY >> 4)) * sectionWidth;
     }
 
     private void ensureCapacity(int count) {
@@ -82,6 +85,7 @@ final class BlockMaskScan implements AutoCloseable {
         sectionCount = count;
         // Resolve all chunks before the first shape callback. Row masks remain live during traversal.
         for (int sectionZ = minZ >> 4; sectionZ <= maxZ >> 4; sectionZ++) {
+            int layer = sectionLayer(sectionZ);
             for (int sectionX = minX >> 4; sectionX <= maxX >> 4; sectionX++) {
                 ChunkAccess chunk = (ChunkAccess) level.getChunkForCollisions(sectionX, sectionZ);
                 if (chunk == null) continue;
@@ -90,7 +94,7 @@ final class BlockMaskScan implements AutoCloseable {
                     if (chunkIndex < 0 || chunkIndex >= chunk.getSections().length) continue;
                     LevelChunkSection section = chunk.getSections()[chunkIndex];
                     if (section == null) continue;
-                    int index = sectionIndex(sectionX, sectionY, sectionZ);
+                    int index = firstColumn(layer, sectionY) + sectionX - (minX >> 4);
                     sections[index] = section;
                     rows[index] = ((CollisionBlockMask) section.getStates()).eco$collisionRows(
                         Math.max(minY, sectionY << 4) & 15, Math.min(maxY, (sectionY << 4) + 15) & 15,
@@ -126,10 +130,10 @@ final class BlockMaskScan implements AutoCloseable {
             startY++;
         }
         for (int scanZ = z; scanZ <= maxZ; scanZ++) {
-            int layer = ((scanZ >> 4) - (minZ >> 4)) * sectionHeight;
+            int layer = sectionLayer(scanZ >> 4);
             int zEdge = scanZ == minZ || scanZ == maxZ ? 1 : 0;
             for (int scanY = startY; scanY <= maxY; scanY++) {
-                int first = (layer + (scanY >> 4) - (minY >> 4)) * sectionWidth;
+                int first = firstColumn(layer, scanY >> 4);
                 int row = (scanY & 15) << 4 | (scanZ & 15);
                 int shift = 16 * (zEdge + (scanY == minY || scanY == maxY ? 1 : 0));
                 for (; column < sectionWidth; column++) {
