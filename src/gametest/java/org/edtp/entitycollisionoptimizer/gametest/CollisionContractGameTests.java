@@ -127,13 +127,13 @@ public final class CollisionContractGameTests {
     }
 
     @GameTest(maxTicks = 100)
-    public void pushBatchReleaseOwnership(GameTestHelper helper) throws ReflectiveOperationException {
+    public void pushBatchReleaseOwnership(GameTestHelper helper) {
         PushBatchLeaseChecks.release(helper);
         helper.succeed();
     }
 
     @GameTest(maxTicks = 100)
-    public void pushBatchOwnership(GameTestHelper helper) throws ReflectiveOperationException {
+    public void pushBatchOwnership(GameTestHelper helper) {
         PushBatchLeaseChecks.pushRun(helper);
         helper.succeed();
     }

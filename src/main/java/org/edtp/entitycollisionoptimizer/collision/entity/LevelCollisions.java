@@ -1,6 +1,7 @@
 package org.edtp.entitycollisionoptimizer.collision.entity;
 
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -11,7 +12,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
-import org.edtp.entitycollisionoptimizer.collision.CollisionRevisions;
+import org.edtp.entitycollisionoptimizer.collision.CollisionTeams;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import java.util.List;
 public final class LevelCollisions implements AutoCloseable {
     private static final EntityTypeTest<Entity, Entity> ALL_ENTITIES = EntityTypeTest.forClass(Entity.class);
     private static final Entity[] EMPTY_ENTITIES = new Entity[0];
+    private final ServerLevel level;
     // The index monitor protects membership, query scratch and the batch pool.
     private final SpatialIndex spatialIndex = new SpatialIndex();
     private final CollisionStateTable bodies = new CollisionStateTable(spatialIndex);
@@ -36,6 +38,14 @@ public final class LevelCollisions implements AutoCloseable {
     // hard-only query without publishing unrelated movement updates.
     private volatile int hardColliderCount;
     private long lastPushQueryId;
+
+    public LevelCollisions(ServerLevel level) {
+        this.level = level;
+    }
+
+    private long teamRevision() {
+        return ((CollisionTeams) level.getScoreboard()).eco$teamRevision();
+    }
 
     @Override
     public void close() {
@@ -163,7 +173,7 @@ public final class LevelCollisions implements AutoCloseable {
         while (true) {
             // Each section checks these revisions lazily, when the query reaches it.
             spatialIndex.blockRevisionAtQuery = spatialIndex.blockRevision();
-            spatialIndex.teamRevisionAtQuery = CollisionRevisions.teamRevision();
+            spatialIndex.teamRevisionAtQuery = teamRevision();
             long revision = membershipRevision;
             int excludedSlot = excluded == null ? -1 : bodies.trackedSlot(excluded);
             QueryResult result = spatialIndex.queryPushable(queryBounds, excludedSlot, sourceTeam,
@@ -191,16 +201,9 @@ public final class LevelCollisions implements AutoCloseable {
             QueryResult result = queryPushable(source, source.getBoundingBox(), sourceTeam, sourceRule,
                 CollisionBehavior.of(source).batchPushSource());
             PushBatch batch = batchPool.pollFirst();
-            if (batch == null) {
-                batch = new PushBatch(this, bodies);
-            }
-            try {
-                batch.prepare(result, source, ownershipRevision);
-                return batch;
-            } catch (RuntimeException failure) {
-                batch.close();
-                throw failure;
-            }
+            if (batch == null) batch = new PushBatch(this, bodies);
+            batch.prepare(result, source, ownershipRevision);
+            return batch;
         }
     }
 
@@ -230,14 +233,13 @@ public final class LevelCollisions implements AutoCloseable {
             spatialIndex.updateEntityState(slot, selectable, passenger, behavior.batchPushTarget(), hardCollidable);
         }
         if ((requiredFields & SectionMembers.TEAM_MISSING) != 0 && selectable) {
-            long teamRevision = CollisionRevisions.teamRevision();
+            long beforeLookup = teamRevision();
             PlayerTeam team = entity.getTeam();
-            if (membership != membershipRevision || teamRevision != CollisionRevisions.teamRevision()) return false;
-            // Team-only refresh never evaluates pushability or reads the entity's block state.
-            spatialIndex.updateEntityTeam(slot, team,
-                    team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule(), queryId);
+            Team.CollisionRule rule = team == null ? Team.CollisionRule.ALWAYS : team.getCollisionRule();
+            if (membership != membershipRevision || beforeLookup != teamRevision()) return false;
+            spatialIndex.updateEntityTeam(slot, team, rule, queryId);
         }
         return spatialIndex.blockRevisionAtQuery == spatialIndex.blockRevision()
-                && spatialIndex.teamRevisionAtQuery == CollisionRevisions.teamRevision();
+                && spatialIndex.teamRevisionAtQuery == teamRevision();
     }
 }
