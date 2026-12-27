@@ -1,18 +1,18 @@
-package org.edtp.entitycollisionoptimizer.gametest;
+package org.edtp.entitycollisionoptimizer.integration;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Reversible test geometry, including an identical room in both Nether locations. */
+import java.util.LinkedHashMap;
+import java.util.SequencedMap;
+
+/** Restore the ticket rings and both dimension transfer rooms after the trial. */
 final class ChunkFixtureBlocks implements AutoCloseable {
     private record Location(ServerLevel level, BlockPos pos) {}
-    private final Map<Location, BlockState> saved = new LinkedHashMap<>();
+    private final SequencedMap<Location, BlockState> saved = new LinkedHashMap<>();
 
     void set(ServerLevel level, BlockPos pos, BlockState state, int flags) {
         saved.putIfAbsent(new Location(level, pos.immutable()), level.getBlockState(pos));
@@ -28,11 +28,7 @@ final class ChunkFixtureBlocks implements AutoCloseable {
     }
 
     @Override public void close() {
-        var entries = new ArrayList<>(saved.entrySet());
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            var entry = entries.get(i);
-            entry.getKey().level.setBlock(entry.getKey().pos, entry.getValue(), 2);
-        }
+        saved.reversed().forEach((location, state) -> location.level.setBlock(location.pos, state, 2));
         saved.clear();
     }
 }
