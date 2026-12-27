@@ -25,20 +25,20 @@ import java.util.List;
 final class PlayerInteractionParity {
     static void verify(GameTestHelper helper) {
         int cases = 0;
-        for (int kind = 0; kind < 3; kind++) for (boolean sprinting : new boolean[]{false, true}) {
-            var expected = attack(helper, false, kind, sprinting);
-            var actual = attack(helper, true, kind, sprinting);
+        for (int kind : new int[]{0, 1, 2}) for (boolean sprinting : new boolean[]{false, true}) {
+            var expected = VanillaReference.call(() -> attack(helper, kind, sprinting));
+            var actual = attack(helper, kind, sprinting);
             for (int i = 0; i < expected.size(); i++) actual.get(i).compare(helper, expected.get(i),
                     "player KB-II target=" + kind + " sprinting=" + sprinting + " observation=" + i);
             cases++;
         }
-        var expected = pickup(helper, false);
-        var actual = pickup(helper, true);
+        var expected = VanillaReference.call(() -> pickup(helper));
+        var actual = pickup(helper);
         helper.assertValueEqual(actual, expected, "player item pickup, inventory and remaining entity");
         EntityCollisionOptimizer.LOGGER.info("ECO_PLAYER_INTERACTIONS attack_cases={} pickup_cases=1 result=passed", cases);
     }
 
-    private static List<InteractionScene.State> attack(GameTestHelper helper, boolean enabled, int kind, boolean sprinting) {
+    private static List<InteractionScene.State> attack(GameTestHelper helper, int kind, boolean sprinting) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.BLUE_ICE);
             for (int y = 1; y <= 4; y++) for (int z = 2; z <= 6; z++) scene.block(7, y, z, Blocks.STONE);
@@ -74,7 +74,7 @@ final class PlayerInteractionParity {
         }
     }
 
-    private static List<Integer> pickup(GameTestHelper helper, boolean enabled) {
+    private static List<Integer> pickup(GameTestHelper helper) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.STONE);
             var player = (ServerPlayer) scene.spawn(EntityType.PLAYER, new Vec3(4.5, 1, 4.5));

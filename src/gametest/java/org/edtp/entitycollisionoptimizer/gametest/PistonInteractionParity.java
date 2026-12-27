@@ -22,8 +22,9 @@ final class PistonInteractionParity {
                 for (Block block : List.of(Blocks.STONE, Blocks.SLIME_BLOCK, Blocks.HONEY_BLOCK)) {
                     for (var type : List.of(EntityType.ZOMBIE, EntityType.ITEM, EntityType.PLAYER,
                             EntityType.OAK_BOAT, EntityType.TNT)) {
-                        var expected = run(helper, false, direction, extending, block, type, false);
-                        var actual = run(helper, true, direction, extending, block, type, false);
+                        var expected = VanillaReference.call(
+                                () -> run(helper, direction, extending, block, type, false));
+                        var actual = run(helper, direction, extending, block, type, false);
                         actual.after.compare(helper, expected.after, "piston " + direction + " " + extending + " " + block + " " + type);
                         if (!expected.before.equals(expected.after.position())) displaced++;
                         cases++;
@@ -32,8 +33,9 @@ final class PistonInteractionParity {
             }
         }
         for (var type : List.of(EntityType.ZOMBIE, EntityType.ITEM, EntityType.PLAYER)) {
-            var expected = run(helper, false, Direction.EAST, true, Blocks.HONEY_BLOCK, type, true);
-            var actual = run(helper, true, Direction.EAST, true, Blocks.HONEY_BLOCK, type, true);
+            var expected = VanillaReference.call(
+                    () -> run(helper, Direction.EAST, true, Blocks.HONEY_BLOCK, type, true));
+            var actual = run(helper, Direction.EAST, true, Blocks.HONEY_BLOCK, type, true);
             actual.after.compare(helper, expected.after, "honey passenger " + type);
             helper.assertTrue(expected.after.position().x > expected.before.x, "honey must really carry " + type);
             cases++;
@@ -42,7 +44,7 @@ final class PistonInteractionParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_PISTON_INTERACTIONS cases={} displaced_cases={} result=passed", cases, displaced);
     }
 
-    private static Outcome run(GameTestHelper helper, boolean enabled, Direction facing, boolean extending,
+    private static Outcome run(GameTestHelper helper, Direction facing, boolean extending,
                                Block block, EntityType<?> type, boolean ridingHoney) {
         try (var scene = new InteractionScene(helper)) {
             var moving = Blocks.MOVING_PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, facing);

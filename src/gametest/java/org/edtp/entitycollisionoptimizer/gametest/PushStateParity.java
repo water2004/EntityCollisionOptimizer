@@ -32,73 +32,76 @@ final class PushStateParity {
             // Roots are outside the query. Only an ancestor changes when the two branches join.
             Entity firstRoot = scene.spawn(EntityType.OAK_BOAT, new Vec3(10, 1, 4));
             Entity secondRoot = scene.spawn(EntityType.OAK_BOAT, new Vec3(11, 1, 4));
+            var targets = VanillaReference.pushableEntities(source);
             try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
-                helper.assertValueEqual(batch.size(), count - 1, "state fixture candidate count");
+                helper.assertValueEqual(targets.size(), count - 1, "state fixture candidate count");
+                CollisionContractParity.assertOrder(helper, batch, targets, "state changes");
                 for (int i = 0; i < batch.size(); i++) helper.assertTrue(batch.usesBatchPush(i), "batch guard path");
-                assertRun(helper, entities, batch, "warm cache");
+                assertRun(helper, entities, targets, batch, "warm cache");
                 target.noPhysics = true;
-                assertRun(helper, entities, batch, "target noPhysics on");
+                assertRun(helper, entities, targets, batch, "target noPhysics on");
                 target.noPhysics = false;
-                assertRun(helper, entities, batch, "target noPhysics off");
+                assertRun(helper, entities, targets, batch, "target noPhysics off");
                 source.noPhysics = true;
-                assertRun(helper, entities, batch, "source noPhysics on");
+                assertRun(helper, entities, targets, batch, "source noPhysics on");
                 source.noPhysics = false;
-                assertRun(helper, entities, batch, "source noPhysics off");
+                assertRun(helper, entities, targets, batch, "source noPhysics off");
                 target.setSleepingPos(target.blockPosition());
-                assertRun(helper, entities, batch, "target sleep");
+                assertRun(helper, entities, targets, batch, "target sleep");
                 target.clearSleepingPos();
-                assertRun(helper, entities, batch, "target wake");
+                assertRun(helper, entities, targets, batch, "target wake");
                 source.setHealth(0);
-                assertRun(helper, entities, batch, "source dead");
+                assertRun(helper, entities, targets, batch, "source dead");
                 source.setHealth(source.getMaxHealth());
-                assertRun(helper, entities, batch, "source alive");
+                assertRun(helper, entities, targets, batch, "source alive");
                 scene.block(4, 1, 4, Blocks.SCAFFOLDING);
-                assertRun(helper, entities, batch, "block changed before vanilla in-block cache expires");
+                assertRun(helper, entities, targets, batch, "block changed before vanilla in-block cache expires");
                 entities.forEach(Entity::baseTick);
                 helper.assertTrue(source.onClimbable(), "block mutation actually changes climbing");
-                assertRun(helper, entities, batch, "climbable block inserted");
+                assertRun(helper, entities, targets, batch, "climbable block inserted");
                 scene.block(4, 1, 4, Blocks.AIR);
-                assertRun(helper, entities, batch, "block removed before vanilla in-block cache expires");
+                assertRun(helper, entities, targets, batch, "block removed before vanilla in-block cache expires");
                 entities.forEach(Entity::baseTick);
                 helper.assertTrue(!source.onClimbable(), "block mutation restores ground state");
-                assertRun(helper, entities, batch, "climbable block removed");
+                assertRun(helper, entities, targets, batch, "climbable block removed");
                 scene.block(5, 1, 4, Blocks.SCAFFOLDING);
                 Vec3 position = source.position(), moved = helper.absoluteVec(new Vec3(5.4, 1, 4.4));
                 var box = source.getBoundingBox();
                 source.setPosRaw(moved.x, moved.y, moved.z);
                 helper.assertTrue(source.getBoundingBox() == box, "raw movement must not update AABB");
                 helper.assertTrue(source.onClimbable(), "raw movement expires vanilla block cache");
-                assertRun(helper, entities, batch, "raw position enters climbable block");
+                assertRun(helper, entities, targets, batch, "raw position enters climbable block");
                 source.setPosRaw(position.x, position.y, position.z);
                 helper.assertTrue(!source.onClimbable(), "raw movement restores original block");
-                assertRun(helper, entities, batch, "raw position leaves climbable block");
+                assertRun(helper, entities, targets, batch, "raw position leaves climbable block");
                 helper.assertTrue(source.startRiding(firstRoot, true, true), "source branch mounted");
                 helper.assertTrue(target.startRiding(secondRoot, true, true), "target branch mounted");
-                assertRun(helper, entities, batch, "separate vehicle trees");
+                assertRun(helper, entities, targets, batch, "separate vehicle trees");
                 helper.assertTrue(firstRoot.startRiding(secondRoot, true, true), "ancestor branch joined");
                 helper.assertTrue(source.isPassengerOfSameVehicle(target), "ancestor change establishes shared root");
-                assertRun(helper, entities, batch, "ancestor root joined");
+                assertRun(helper, entities, targets, batch, "ancestor root joined");
                 firstRoot.stopRiding();
                 helper.assertTrue(!source.isPassengerOfSameVehicle(target), "ancestor change separates roots");
-                assertRun(helper, entities, batch, "ancestor root separated");
+                assertRun(helper, entities, targets, batch, "ancestor root separated");
                 source.stopRiding();
                 target.stopRiding();
-                assertRun(helper, entities, batch, "branches dismounted");
+                assertRun(helper, entities, targets, batch, "branches dismounted");
                 helper.assertTrue(target.startRiding(source, true, true), "source now carries target");
-                assertRun(helper, entities, batch, "source is vehicle");
+                assertRun(helper, entities, targets, batch, "source is vehicle");
                 target.stopRiding();
-                assertRun(helper, entities, batch, "source no longer vehicle");
+                assertRun(helper, entities, targets, batch, "source no longer vehicle");
                 target.setRemoved(Entity.RemovalReason.DISCARDED);
-                assertRun(helper, entities, batch, "removed target in retained candidates");
+                assertRun(helper, entities, targets, batch, "removed target in retained candidates");
                 ((EntityBodyTestAccess) target).eco$unsetRemoved();
-                assertRun(helper, entities, batch, "target removal cleared");
+                assertRun(helper, entities, targets, batch, "target removal cleared");
             }
         }
     }
 
-    private static void assertRun(GameTestHelper helper, List<LivingEntity> entities, PushBatch batch, String label) {
+    private static void assertRun(GameTestHelper helper, List<LivingEntity> entities, List<Entity> targets,
+            PushBatch batch, String label) {
         reset(entities);
-        for (int i = 0; i < batch.size(); i++) batch.target(i).push(entities.getFirst());
+        for (Entity target : targets) target.push(entities.getFirst());
         Vec3[] expected = entities.stream().map(Entity::getDeltaMovement).toArray(Vec3[]::new);
         boolean[] sync = new boolean[entities.size()];
         for (int i = 0; i < sync.length; i++) sync[i] = entities.get(i).needsSync;

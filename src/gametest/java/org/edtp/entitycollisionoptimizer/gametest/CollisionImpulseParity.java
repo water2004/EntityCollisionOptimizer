@@ -4,9 +4,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
-import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushQueryObservation;
 
 import static org.edtp.entitycollisionoptimizer.gametest.CollisionTestSupport.*;
 
@@ -17,9 +15,9 @@ final class CollisionImpulseParity {
         int cramming = level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
         try {
             level.getGameRules().set(GameRules.MAX_ENTITY_CRAMMING, 0, level.getServer());
-            for (int scenario = 0; scenario < 5; scenario++) {
-                Outcome expected = run(helper, false, scenario);
-                Outcome actual = run(helper, true, scenario);
+            for (int scenario : new int[]{0, 1, 2, 3, 4}) {
+                Outcome expected = VanillaReference.call(() -> run(helper, scenario));
+                Outcome actual = run(helper, scenario);
                 assertVectorEqual(helper, actual.source, expected.source, "impulse observation source " + scenario);
                 assertVectorEqual(helper, actual.target, expected.target, "impulse observation target " + scenario);
                 helper.assertValueEqual(actual.sync, expected.sync, "immediate sync flag " + scenario);
@@ -30,7 +28,7 @@ final class CollisionImpulseParity {
         }
     }
 
-    private static Outcome run(GameTestHelper helper, boolean enabled, int scenario) {
+    private static Outcome run(GameTestHelper helper, int scenario) {
         var level = helper.getLevel();
         Zombie source = spawnZombie(helper, new Vec3(1.5, 1, 18.5));
         Zombie target = spawnZombie(helper, new Vec3(1.7, 1, 18.6));
@@ -44,19 +42,11 @@ final class CollisionImpulseParity {
                 source.setHealth(1.0F);
                 source.getRandom().setSeed(seedWhoseNextIntSucceeds(source, 4));
             }
-            if (enabled) {
-                boolean covered = false;
-                var capturedTeam = source.getTeam();
-                try (var batch = CollisionAccess.of(source).collectPushable(
-                    source,
-                    capturedTeam, capturedTeam == null ? Team.CollisionRule.ALWAYS : capturedTeam.getCollisionRule())) {
-                    for (int i = 0; i < batch.size(); i++) {
-                        if (batch.target(i) == target) covered = batch.usesBatchPush(i);
-                    }
-                }
-                helper.assertTrue(covered, "ordinary zombie pair must use batched impulse calculation");
-            }
-            ((LivingEntityTestInvoker) source).eco$invokePushEntities();
+            PushQueryObservation.checkBatch(helper, source, batch -> {
+                helper.assertValueEqual(batch.size(), 1, "one impulse target");
+                helper.assertTrue(batch.target(0) == target && batch.usesBatchPush(0),
+                        "ordinary zombie pair must use batched impulse calculation");
+            });
             boolean immediateSync = target.needsSync;
             switch (scenario) {
                 case 0 -> target.setDeltaMovement(new Vec3(0.75, 0.5, -0.25));

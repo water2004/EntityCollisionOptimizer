@@ -24,10 +24,10 @@ import java.util.List;
 final class ExplosionInteractionParity {
     static void verify(GameTestHelper helper) {
         int cases = 0;
-        for (int kind = 0; kind < 3; kind++) for (boolean shielded : new boolean[]{false, true}) {
+        for (int kind : new int[]{0, 1, 2}) for (boolean shielded : new boolean[]{false, true}) {
             for (int count : new int[]{5, 20}) {
-                var expected = run(helper, false, kind, shielded, count);
-                var actual = run(helper, true, kind, shielded, count);
+                var expected = VanillaReference.call(() -> run(helper, kind, shielded, count));
+                var actual = run(helper, kind, shielded, count);
                 for (int i = 0; i < expected.size(); i++) actual.get(i).compare(helper, expected.get(i),
                         "explosion kind=" + kind + " shielded=" + shielded + " count=" + count + " observation=" + i);
                 cases++;
@@ -36,7 +36,7 @@ final class ExplosionInteractionParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_EXPLOSION_INTERACTIONS cases={} entity_counts=5,20 observations_per_entity=9 result=passed", cases);
     }
 
-    private static List<InteractionScene.State> run(GameTestHelper helper, boolean enabled,
+    private static List<InteractionScene.State> run(GameTestHelper helper,
                                                      int kind, boolean shielded, int count) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.OBSIDIAN);
@@ -73,7 +73,7 @@ final class ExplosionInteractionParity {
             List<InteractionScene.State> states = new ArrayList<>();
             targets.forEach(entity -> states.add(InteractionScene.State.of(entity)));
             if (!shielded) helper.assertTrue(states.stream().anyMatch(s -> s.velocity().lengthSqr() > 0),
-                    "unshielded explosion must produce a nonempty knockback comparison: kind=" + kind + " enabled=" + enabled
+                    "unshielded explosion must produce a nonempty knockback comparison: kind=" + kind
                             + " actor=" + actor.position() + " targets=" + states);
             for (int step = 0; step < 8; step++) {
                 for (Entity entity : targets) {

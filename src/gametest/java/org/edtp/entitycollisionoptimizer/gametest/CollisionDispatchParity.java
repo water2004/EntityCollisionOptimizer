@@ -149,12 +149,7 @@ final class CollisionDispatchParity {
             acceleratedSource.getRandom().setSeed(randomSeed);
             zeroVelocities(List.of(vanillaSource, vanillaTarget, acceleratedSource, acceleratedTarget));
 
-            if (VanillaReference.overridesPushEntities(vanillaSource)) {
-                VanillaEntityQueries.run(() -> VanillaReference.dispatchPushEntities(vanillaSource));
-            } else {
-                VanillaReference.pushEntities(vanillaSource);
-            }
-
+            VanillaReference.run(() -> VanillaReference.dispatchPushEntities(vanillaSource));
             VanillaReference.dispatchPushEntities(acceleratedSource);
 
             assertEntityOutcomeMatches(helper, vanillaSource, acceleratedSource, "source: " + scenario);

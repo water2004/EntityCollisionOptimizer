@@ -32,10 +32,12 @@ final class AuthoritativeVelocityParity {
             Vec3[] before = snapshot(entities);
             Field storage = storageField();
             Object[] unpublished = entities.stream().map(entity -> stored(storage, entity)).toArray();
+            var targets = VanillaReference.pushableEntities(source);
             try (var batch = CollisionAccess.of(source).collectPushable(source, null, Team.CollisionRule.ALWAYS)) {
-                helper.assertValueEqual(batch.size(), count - 1, "authoritative batch candidates");
+                helper.assertValueEqual(targets.size(), count - 1, "authoritative batch candidates");
+                CollisionContractParity.assertOrder(helper, batch, targets, "velocity");
                 for (int run = 0; run < 7; run++) {
-                    for (int i = 0; i < batch.size(); i++) batch.target(i).push(source);
+                    for (Entity target : targets) target.push(source);
                 }
                 Vec3[] expected = snapshot(entities);
                 boolean[] expectedSync = new boolean[count];

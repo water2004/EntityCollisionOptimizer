@@ -76,11 +76,12 @@ final class BlockMovementParity {
     }
 
     private static int compare(GameTestHelper helper, Entity entity, Vec3 requested, String label) {
-        Vec3 expected = VanillaMovementReference.collide(entity, requested);
+        var movement = (EntityMovementTestInvoker) entity;
+        Vec3 expected = VanillaReference.call(() -> movement.eco$collide(requested));
         MovementTakeoverCoverage.begin();
         Vec3 actual;
         try {
-            actual = ((EntityMovementTestInvoker) entity).eco$collide(requested);
+            actual = movement.eco$collide(requested);
         } finally {
             MovementTakeoverCoverage.end(helper);
         }

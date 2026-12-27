@@ -5,10 +5,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.Team;
-import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
+import org.edtp.entitycollisionoptimizer.collision.entity.PushQueryObservation;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityVelocityAccessor;
-import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,8 +21,8 @@ public final class PushRunBoundaryParity {
     }
 
     static void verify(GameTestHelper helper) {
-        var expected = run(helper, false);
-        var actual = run(helper, true);
+        var expected = VanillaReference.call(() -> run(helper));
+        var actual = run(helper);
         helper.assertValueEqual(actual.size(), expected.size(), "special push observation count");
         for (int i = 0; i < actual.size(); i++) {
             ImpulseParity.exact(helper, actual.get(i).velocity, expected.get(i).velocity,
@@ -33,7 +31,7 @@ public final class PushRunBoundaryParity {
         }
     }
 
-    private static List<State> run(GameTestHelper helper, boolean enabled) {
+    private static List<State> run(GameTestHelper helper) {
         try (var scene = new InteractionScene(helper)) {
             List<Entity> entities = new ArrayList<>();
             entities.add(scene.spawn(EntityType.ZOMBIE, new Vec3(4.5, 1, 4.5)));
@@ -45,19 +43,19 @@ public final class PushRunBoundaryParity {
                 entities.get(i).setDeltaMovement(new Vec3(.125 * i, -0.0, -.125 * i));
                 entities.get(i).needsSync = false;
             }
-            if (enabled) try (var batch = CollisionAccess.of(source).collectPushable(
-                source, null, Team.CollisionRule.ALWAYS)) {
-                helper.assertTrue(!batch.isSingleRun(), "boat callback splits the batch");
-                helper.assertValueEqual(batch.size(), 3, "ordinary/boat/ordinary candidates");
-                for (int i = 0; i < 3; i++) {
-                    helper.assertTrue(batch.target(i) == entities.get(i + 1), "fixture must retain insertion order");
-                    helper.assertValueEqual(batch.usesBatchPush(i), i != 1, "two batch runs around special boat push");
-                }
-            }
             List<State> states = new ArrayList<>();
             OBSERVER.set(() -> snapshot(entities, states));
             try {
-                ((LivingEntityTestInvoker) source).eco$invokePushEntities();
+                PushQueryObservation.checkBatch(helper, source, batch -> {
+                    helper.assertTrue(!batch.isSingleRun(), "boat callback splits the batch");
+                    helper.assertValueEqual(batch.size(), 3, "ordinary/boat/ordinary candidates");
+                    for (int i = 0; i < 3; i++) {
+                        helper.assertTrue(batch.target(i) == entities.get(i + 1),
+                                "fixture must retain insertion order");
+                        helper.assertValueEqual(batch.usesBatchPush(i), i != 1,
+                                "two batch runs around special boat push");
+                    }
+                });
             } finally {
                 OBSERVER.remove();
             }

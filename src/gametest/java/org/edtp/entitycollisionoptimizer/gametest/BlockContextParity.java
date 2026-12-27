@@ -41,7 +41,8 @@ final class BlockContextParity {
                         count++;
                     }
                     for (Entity source : new Entity[] {null, entity}) {
-                        Vec3 expected = Entity.collideBoundingBox(source, requested, box, helper.getLevel(), List.of());
+                        Vec3 expected = VanillaReference.call(() -> Entity.collideBoundingBox(
+                                source, requested, box, helper.getLevel(), List.of()));
                         Vec3 actual = Entity.collideBoundingBox(source, requested, box, helper.getLevel(), List.of());
                         CollisionTestSupport.assertVectorEqual(helper, actual, expected, "direct entity box " + block);
                         count++;

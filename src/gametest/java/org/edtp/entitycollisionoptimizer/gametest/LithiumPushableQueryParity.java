@@ -130,7 +130,7 @@ final class LithiumPushableQueryParity {
     }
 
     private static List<Entity> reference(ServerLevel level, Entity excluded, AABB bounds, Predicate<Entity> predicate) {
-        return VanillaEntityQueries.call(() -> level.getEntities(excluded, bounds,
+        return VanillaReference.call(() -> level.getEntities(excluded, bounds,
                 entity -> !entity.isSpectator() && !(entity instanceof EnderDragon) && predicate.test(entity)));
     }
 

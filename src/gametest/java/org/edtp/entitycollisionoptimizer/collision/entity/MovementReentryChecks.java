@@ -20,7 +20,7 @@ public final class MovementReentryChecks {
         EntityCollisionOptimizer.LOGGER.info("ECO_MOVEMENT_REENTRY nested_callback=true exception_publication=true result=passed");
     }
 
-    private static List<Vec3> run(GameTestHelper helper, boolean enabled) {
+    private static List<Vec3> run(GameTestHelper helper, boolean bindBody) {
         Entity entity = new Zombie(helper.getLevel());
         entity.setPos(helper.absoluteVec(new Vec3(2, 6, 2)));
         List<Vec3> observed = new ArrayList<>();
@@ -39,7 +39,7 @@ public final class MovementReentryChecks {
             }
         });
         try (var table = new CollisionStateTable(new SpatialIndex())) {
-            if (enabled) BodyFixture.bind(table, entity);
+            if (bindBody) BodyFixture.bind(table, entity);
             entity.move(MoverType.SELF, new Vec3(.03, .01, .02));
             for (int i = 0; i < 8; i++) {
                 fail[0] = true;

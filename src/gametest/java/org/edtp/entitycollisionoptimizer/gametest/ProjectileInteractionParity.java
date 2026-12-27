@@ -22,9 +22,9 @@ final class ProjectileInteractionParity {
     static void verify(GameTestHelper helper) {
         int cases = 0;
         for (Item item : List.of(Items.ENDER_PEARL, Items.WIND_CHARGE)) {
-            for (int fixture = 0; fixture < 5; fixture++) {
-                var expected = run(helper, false, item, fixture);
-                var actual = run(helper, true, item, fixture);
+            for (int fixture : new int[]{0, 1, 2, 3, 4}) {
+                var expected = VanillaReference.call(() -> run(helper, item, fixture));
+                var actual = run(helper, item, fixture);
                 for (int i = 0; i < expected.states.size(); i++) actual.states.get(i).compare(helper, expected.states.get(i),
                         "thrown " + item + " fixture=" + fixture + " observation=" + i);
                 helper.assertValueEqual(actual.remaining, expected.remaining, "projectile item consumption " + item);
@@ -35,7 +35,7 @@ final class ProjectileInteractionParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_THROWN_PROJECTILES cases={} steps_per_case=16 result=passed", cases);
     }
 
-    private static Outcome run(GameTestHelper helper, boolean enabled, Item item, int fixture) {
+    private static Outcome run(GameTestHelper helper, Item item, int fixture) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.STONE);
             for (int y = 1; y <= 5; y++) for (int z = 2; z <= 6; z++) scene.block(10, y, z, Blocks.OBSIDIAN);

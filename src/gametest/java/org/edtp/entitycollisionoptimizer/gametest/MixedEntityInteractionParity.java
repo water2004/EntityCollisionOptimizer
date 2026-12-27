@@ -33,12 +33,12 @@ final class MixedEntityInteractionParity {
     }
 
     private static void compare(GameTestHelper helper, List<? extends EntityType<?>> types, String label) {
-        var expected = run(helper, false, types);
-        var actual = run(helper, true, types);
+        var expected = VanillaReference.call(() -> run(helper, types));
+        var actual = run(helper, types);
         for (int i = 0; i < expected.size(); i++) actual.get(i).compare(helper, expected.get(i), label + " observation=" + i);
     }
 
-    private static List<InteractionScene.State> run(GameTestHelper helper, boolean enabled, List<? extends EntityType<?>> types) {
+    private static List<InteractionScene.State> run(GameTestHelper helper, List<? extends EntityType<?>> types) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(Blocks.STONE);
             List<Entity> entities = new ArrayList<>();

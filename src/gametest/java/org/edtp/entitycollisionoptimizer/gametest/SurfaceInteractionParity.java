@@ -21,8 +21,8 @@ final class SurfaceInteractionParity {
             for (Block floor : List.of(Blocks.STONE, Blocks.ICE, Blocks.PACKED_ICE, Blocks.BLUE_ICE,
                     Blocks.SLIME_BLOCK, Blocks.HONEY_BLOCK, Blocks.SOUL_SAND, Blocks.MUD)) {
                 for (boolean falling : new boolean[]{false, true}) {
-                    var expected = run(helper, false, type, floor, falling);
-                    var actual = run(helper, true, type, floor, falling);
+                    var expected = VanillaReference.call(() -> run(helper, type, floor, falling));
+                    var actual = run(helper, type, floor, falling);
                     String label = type + " on " + floor + " falling=" + falling;
                     for (int i = 0; i < expected.size(); i++) actual.get(i).compare(helper, expected.get(i), label + " step=" + i);
                     helper.assertTrue(expected.stream().anyMatch(s -> s.velocity().lengthSqr() > 0), label + " must exercise motion");
@@ -36,7 +36,7 @@ final class SurfaceInteractionParity {
         EntityCollisionOptimizer.LOGGER.info("ECO_SURFACE_INTERACTIONS cases={} steps_per_case=16 result=passed", cases);
     }
 
-    private static List<InteractionScene.State> run(GameTestHelper helper, boolean enabled,
+    private static List<InteractionScene.State> run(GameTestHelper helper,
                                                      EntityType<?> type, Block floor, boolean falling) {
         try (var scene = new InteractionScene(helper)) {
             scene.floor(floor);

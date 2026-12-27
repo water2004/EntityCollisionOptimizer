@@ -11,9 +11,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.edtp.entitycollisionoptimizer.EntityCollisionOptimizer;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 final class HardCollisionParity {
     private HardCollisionParity() {
@@ -40,9 +38,10 @@ final class HardCollisionParity {
                     sourceBox.inflate(1.0E-8)
             };
             for (AABB scan : scans) {
+                compare(helper, level, null, scan, "placement " + scan);
                 compare(helper, level, source, scan, "zombie " + scan);
                 compare(helper, level, boatSource, scan, "boat " + scan);
-                comparisons += 2;
+                comparisons += 3;
             }
         } finally {
             source.discard();
@@ -54,7 +53,7 @@ final class HardCollisionParity {
     }
 
     private static void compare(GameTestHelper helper, ServerLevel level, Entity source, AABB scan, String label) {
-        List<VoxelShape> expected = level.getEntityCollisions(source, scan);
+        List<VoxelShape> expected = VanillaReference.call(() -> level.getEntityCollisions(source, scan));
         List<VoxelShape> actual = level.getEntityCollisions(source, scan);
         helper.assertTrue(bounds(actual).equals(bounds(expected)),
                 "hard collision parity " + label
@@ -62,9 +61,7 @@ final class HardCollisionParity {
                         + " accelerated=" + bounds(actual));
     }
 
-    private static Set<AABB> bounds(List<VoxelShape> shapes) {
-        Set<AABB> boxes = new HashSet<>();
-        for (VoxelShape shape : shapes) boxes.add(shape.bounds());
-        return boxes;
+    private static List<AABB> bounds(List<VoxelShape> shapes) {
+        return shapes.stream().map(VoxelShape::bounds).toList();
     }
 }

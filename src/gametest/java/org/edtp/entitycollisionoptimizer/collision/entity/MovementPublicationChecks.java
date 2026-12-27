@@ -30,14 +30,14 @@ public final class MovementPublicationChecks {
         EntityCollisionOptimizer.LOGGER.info("ECO_MOVEMENT_PUBLICATION observations={} raw_position=true callbacks=true lifecycle=true result=passed", actual.size());
     }
 
-private static List<State> run(GameTestHelper helper, boolean enabled) {
-    Entity entity = new Zombie(helper.getLevel());
-    Vec3 start = helper.absoluteVec(new Vec3(3.5, 1, 3.5));
-    entity.setPos(start);
-    entity.setOnGround(true);
-    List<State> result = new ArrayList<>();
-    try (CollisionStateTable table = new CollisionStateTable(new SpatialIndex())) {
-            if (enabled) BodyFixture.bind(table, entity);
+    private static List<State> run(GameTestHelper helper, boolean bindBody) {
+        Entity entity = new Zombie(helper.getLevel());
+        Vec3 start = helper.absoluteVec(new Vec3(3.5, 1, 3.5));
+        entity.setPos(start);
+        entity.setOnGround(true);
+        List<State> result = new ArrayList<>();
+        try (CollisionStateTable table = new CollisionStateTable(new SpatialIndex())) {
+            if (bindBody) BodyFixture.bind(table, entity);
             entity.setLevelCallback(new EntityInLevelCallback() {
                 @Override public void onMove() { result.add(state(entity, true)); }
                 @Override public void onRemove(Entity.RemovalReason reason) {}
@@ -52,7 +52,7 @@ private static List<State> run(GameTestHelper helper, boolean enabled) {
             // Ownership release and rebinding must preserve the position used by the next move.
             table.close();
             result.add(state(entity, false));
-            if (enabled) BodyFixture.bind(table, entity);
+            if (bindBody) BodyFixture.bind(table, entity);
             entity.move(MoverType.SELF, new Vec3(-.2, -.1, .05));
             result.add(state(entity, false));
         }

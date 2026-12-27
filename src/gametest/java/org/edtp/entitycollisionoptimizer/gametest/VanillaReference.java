@@ -10,21 +10,46 @@ import org.edtp.entitycollisionoptimizer.gametest.mixin.LivingEntityTestInvoker;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Reference implementations of vanilla collision algorithms for parity tests. */
-final class VanillaReference {
+public final class VanillaReference {
+    // Only unit-test mixins consult this scope. Nested callbacks inherit the reference traversal.
+    private static final ScopedValue<Boolean> ACTIVE = ScopedValue.newInstance();
     private static final Method PUSH_ENTITIES = pushEntitiesMethod();
 
     private VanillaReference() {
     }
 
-    /** Mirrors vanilla LivingEntity.pushEntities without going through the production mixin. */
+    public static boolean active() { return ACTIVE.isBound(); }
+
+    public static void assertOutsideReference(String path) {
+        if (active()) throw new AssertionError("Vanilla reference entered ECO " + path);
+    }
+
+    static <T> T call(Supplier<T> action) {
+        return active() ? action.get() : ScopedValue.where(ACTIVE, true).call(action::get);
+    }
+
+    static void run(Runnable action) {
+        ScopedValue.where(ACTIVE, true).run(action);
+    }
+
+    static List<Entity> pushableEntities(LivingEntity source) {
+        // Pass a plain predicate so Lithium cannot route its marker to ECO's pushable adapter.
+        return call(() -> {
+            var predicate = EntitySelector.pushableBy(source);
+            return source.level().getEntities(source, source.getBoundingBox(), predicate::test);
+        });
+    }
+
     static void pushEntities(LivingEntity source) {
-        List<Entity> list = VanillaEntityQueries.call(() -> source.level().getEntities(
-                source,
-                source.getBoundingBox(),
-                EntitySelector.pushableBy(source)
-        ));
+        run(() -> pushLivingEntity(source));
+    }
+
+    /** LivingEntity's method body, including virtual dispatch to doPush. */
+    public static void pushLivingEntity(LivingEntity source) {
+        var list = pushableEntities(source);
         if (list.isEmpty()) {
             return;
         }
@@ -66,17 +91,6 @@ final class VanillaReference {
             if (cause instanceof Error error) throw error;
             throw new IllegalStateException("LivingEntity.pushEntities failed", cause);
         }
-    }
-
-    static boolean overridesPushEntities(LivingEntity source) {
-        for (Class<?> type = source.getClass(); type != LivingEntity.class; type = type.getSuperclass()) {
-            try {
-                type.getDeclaredMethod("pushEntities");
-                return true;
-            } catch (NoSuchMethodException ignored) {
-            }
-        }
-        return false;
     }
 
     private static Method pushEntitiesMethod() {

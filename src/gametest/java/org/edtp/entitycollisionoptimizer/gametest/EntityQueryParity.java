@@ -49,7 +49,7 @@ final class EntityQueryParity {
 
         try {
             verifyUnboundStorage(helper, fixtures.getFirst());
-            QueryTrace expected = VanillaEntityQueries.call(() -> trace(level, query, fixtures.getFirst()));
+            QueryTrace expected = VanillaReference.call(() -> trace(level, query, fixtures.getFirst()));
             helper.assertTrue(expected.all.size() == fixtures.size()
                             && identitySet(expected.all).equals(identitySet(fixtures)),
                     "reference query must find every fixture exactly once");
@@ -66,8 +66,8 @@ final class EntityQueryParity {
 
             assertMatches(helper, actual, expected);
             verifyFaultDetection(helper, level, query, fixtures.getFirst(), expected);
-            // The injected handle and oracle scope must both be restored before other tests run.
-            helper.assertTrue(!VanillaEntityQueries.active(), "reference query scope must not leak");
+            // The fault probe and reference scope must both be restored before other tests run.
+            helper.assertTrue(!VanillaReference.active(), "reference query scope must not leak");
             assertMatches(helper, trace(level, query, fixtures.getFirst()), expected);
             EntityCollisionOptimizer.LOGGER.info(
                     "ECO_ENTITY_QUERY_PARITY entities={} typed_hybrid=true reentrant=true mutations=6 result=passed",
@@ -119,7 +119,7 @@ final class EntityQueryParity {
                                              Entity nestedAnchor, QueryTrace expected) {
         for (var fault : EntityQueryProbe.Fault.values()) {
             try (var injection = new EntityQueryProbe(fault)) {
-                QueryTrace reference = VanillaEntityQueries.call(() -> trace(level, query, nestedAnchor));
+                QueryTrace reference = VanillaReference.call(() -> trace(level, query, nestedAnchor));
                 helper.assertValueEqual(injection.calls(), 0, "reference must never invoke indexed entity query");
                 assertMatches(helper, reference, expected);
 

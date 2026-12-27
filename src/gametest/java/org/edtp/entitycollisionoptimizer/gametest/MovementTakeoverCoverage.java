@@ -2,7 +2,7 @@ package org.edtp.entitycollisionoptimizer.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
 
-/** Test-only evidence that the enabled call really enters the owned implementation. */
+/** Count ECO movement calls during a single dispatch. */
 public final class MovementTakeoverCoverage {
     private static volatile Thread observer;
     private static int calls;
@@ -11,6 +11,6 @@ public final class MovementTakeoverCoverage {
     public static void entered() { if (observer == Thread.currentThread()) calls++; }
     static void end(GameTestHelper helper) {
         observer = null;
-        helper.assertValueEqual(calls, 1, "enabled movement must enter the owned implementation once");
+        helper.assertValueEqual(calls, 1, "one movement dispatch must enter ECO exactly once");
     }
 }
