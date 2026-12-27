@@ -5,7 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($RefType -ne 'tag') { throw 'Only a release tag can publish artifacts; branch pushes run CI only.' }
+if ($RefType -ne 'tag') { throw 'Only a release tag can publish artifacts.' }
 $properties = ConvertFrom-StringData (Get-Content -LiteralPath $PropertiesPath -Raw)
 $version = $properties.mod_version
 $minecraft = $properties.minecraft_version
