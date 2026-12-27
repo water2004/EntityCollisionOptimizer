@@ -3,7 +3,6 @@ package org.edtp.entitycollisionoptimizer.collision.entity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
-import org.edtp.entitycollisionoptimizer.collision.CollisionRevisions;
 
 import java.util.Arrays;
 
@@ -19,7 +18,7 @@ final class CollisionPushStates {
     // read the same row, including before the first velocity binding.
     private long[] entityRevisions = new long[0];
     private long[] blockRevisions = new long[0];
-    private long blocks = Long.MIN_VALUE, vehicles = Long.MIN_VALUE;
+    private long refreshedBlockRevision = Long.MIN_VALUE;
 
     CollisionPushStates(CollisionStateTable table) { this.table = table; }
 
@@ -72,11 +71,9 @@ final class CollisionPushStates {
 
     void refresh() {
         long blockRevision = table.index.blockRevision();
-        long vehicleRevision = CollisionRevisions.vehicleRevision();
-        if (blocks != blockRevision || vehicles != vehicleRevision) {
+        if (refreshedBlockRevision != blockRevision) {
             synchronized (ACCESS_LOCK) {
-                blocks = blockRevision;
-                vehicles = vehicleRevision;
+                refreshedBlockRevision = blockRevision;
                 for (int i = 0; i < table.size(); i++) if (table.bound(i)) mark(i);
             }
         }
@@ -84,7 +81,7 @@ final class CollisionPushStates {
             int slot;
             Entity entity;
             synchronized (ACCESS_LOCK) {
-                if (count == 0 || blocks != blockRevision || vehicles != vehicleRevision) return;
+                if (count == 0 || refreshedBlockRevision != blockRevision) return;
                 slot = dirty[--count];
                 marked[slot] = false;
                 if (!table.bound(slot)) continue;
@@ -96,7 +93,7 @@ final class CollisionPushStates {
             int flags = resolve(slot, entity, revision, blockRevision);
             Entity root = entity.getRootVehicle();
             synchronized (ACCESS_LOCK) {
-                if (blocks != blockRevision || vehicles != vehicleRevision
+                if (refreshedBlockRevision != blockRevision
                         || revision != state.eco$collisionRevision()
                         || !table.bound(slot) || table.trackedEntity(slot) != entity) continue;
                 table.columns.state[slot] = (flags & ~CollisionCacheState.NO_PHYSICS)
@@ -109,6 +106,6 @@ final class CollisionPushStates {
     void clear() {
         Arrays.fill(marked, false);
         count = 0;
-        blocks = vehicles = Long.MIN_VALUE;
+        refreshedBlockRevision = Long.MIN_VALUE;
     }
 }
