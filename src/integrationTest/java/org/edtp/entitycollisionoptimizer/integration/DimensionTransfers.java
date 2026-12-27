@@ -1,4 +1,4 @@
-package org.edtp.entitycollisionoptimizer.gametest;
+package org.edtp.entitycollisionoptimizer.integration;
 
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -17,25 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Real dimension transfers; the disabled-backend run supplies all trajectory oracles. */
-final class DimensionMomentumParity {
+/** Round trips with absolute, retained and rotated velocities. */
+final class DimensionTransfers {
     private static final Vec3 VELOCITY = new Vec3(0.35, 0.15, -0.22);
 
-    record Observation(ChunkEntityTrace.State state, boolean sameEntity, boolean oldRemoved,
-                       boolean uuidKept, float yaw, float pitch) {
-        void compare(GameTestHelper helper, Observation expected, String label) {
-            state.compare(helper, expected.state, label);
-            helper.assertValueEqual(sameEntity, expected.sameEntity, label + " identity");
-            helper.assertValueEqual(oldRemoved, expected.oldRemoved, label + " source retirement");
-            helper.assertValueEqual(uuidKept, expected.uuidKept, label + " UUID");
-            helper.assertValueEqual(yaw, expected.yaw, label + " yaw");
-            helper.assertValueEqual(pitch, expected.pitch, label + " pitch");
-        }
-    }
-
-    static List<Observation> capture(GameTestHelper helper, ServerLevel overworld, ServerLevel nether,
-                                     Vec3 sourceOrigin, Vec3 destinationOrigin) {
-        List<Observation> observations = new ArrayList<>();
+    static void record(GameTestHelper helper, ChunkEntityTrace trace, ServerLevel overworld,
+            ServerLevel nether, Vec3 sourceOrigin, Vec3 destinationOrigin) {
         for (EntityType<?> type : new EntityType<?>[]{EntityType.ITEM, EntityType.TNT,
                 EntityType.ENDER_PEARL, EntityType.OAK_BOAT}) {
             for (int mode = 0; mode < 3; mode++) {
@@ -63,14 +50,17 @@ final class DimensionMomentumParity {
                         entity = before.teleport(new TeleportTransition(destination, origin.add(0, 4, 0),
                                 mode == 0 ? VELOCITY : Vec3.ZERO, leg == 0 ? 90 : -45,
                                 leg == 0 ? 0 : 30, relatives, TeleportTransition.DO_NOTHING));
-                        helper.assertTrue(entity != null && entity.level() == destination, "dimension transfer completed");
+                        helper.assertTrue(entity != null && entity.level() == destination,
+                                "dimension transfer completed");
                         if (entity != before) owned.add(entity);
-                        if (mode < 2) CollisionTestSupport.assertVectorEqual(helper, entity.getDeltaMovement(),
-                                mode == 0 ? VELOCITY : beforeVelocity,
-                                "absolute/preserved transfer momentum type=" + type + " mode=" + mode + " leg=" + leg);
-                        else if (leg == 0) helper.assertTrue(entity.getDeltaMovement().distanceToSqr(beforeVelocity) > 1e-6,
-                                "rotation case must actually rotate momentum type=" + type + " leg=" + leg
-                                        + " before=" + beforeVelocity + " after=" + entity.getDeltaMovement());
+                        if (mode < 2) {
+                            Vec3 expected = mode == 0 ? VELOCITY : beforeVelocity;
+                            helper.assertTrue(entity.getDeltaMovement().distanceToSqr(expected) <= 1e-24,
+                                    "transfer momentum type=" + type + " mode=" + mode + " leg=" + leg);
+                        } else if (leg == 0) {
+                            helper.assertTrue(entity.getDeltaMovement().distanceToSqr(beforeVelocity) > 1e-6,
+                                    "rotation must change momentum for " + type);
+                        }
                         for (int step = 0; step < 4; step++) {
                             // Includes a downward block collision after the transfer;
                             // no entity.tick() is manually invoked in a loaded world.
@@ -78,9 +68,7 @@ final class DimensionMomentumParity {
                                     step == 3 ? new Vec3(0, -5, 0) : entity.getDeltaMovement());
                             if (step == 3) helper.assertTrue(entity.verticalCollision,
                                     "post-transfer movement must collide with destination floor");
-                            observations.add(new Observation(ChunkEntityTrace.State.capture(entity, origin),
-                                    entity == before, before.isRemoved(), entity.getUUID().equals(before.getUUID()),
-                                    entity.getYRot(), entity.getXRot()));
+                            trace.recordTransfer(before, entity);
                         }
                     }
                 } finally {
@@ -88,11 +76,5 @@ final class DimensionMomentumParity {
                 }
             }
         }
-        return List.copyOf(observations);
-    }
-
-    static void compare(GameTestHelper helper, List<Observation> actual, List<Observation> expected) {
-        helper.assertValueEqual(actual.size(), expected.size(), "dimension observation count");
-        for (int i = 0; i < actual.size(); i++) actual.get(i).compare(helper, expected.get(i), "dimension observation " + i);
     }
 }

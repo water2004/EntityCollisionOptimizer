@@ -37,11 +37,13 @@ final class BlockIntersectionParity {
         var cart = CollisionTestSupport.spawnEntity(helper, EntityType.MINECART, new Vec3(3.5, 3, 3.5));
         BlockPos pos = helper.absolutePos(new BlockPos(3, 2, 3));
         int cases = 0;
-        try (var blocks = new ChunkFixtureBlocks()) {
+        var original = List.of(level.getBlockState(pos), level.getBlockState(pos.east()),
+                level.getBlockState(pos.east(2)));
+        try {
             Method lithium = lithiumQuery();
             for (Block block : List.of(Blocks.AIR, Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_FENCE,
                     Blocks.SCAFFOLDING, Blocks.POWDER_SNOW, Blocks.WATER, Blocks.LAVA, Blocks.RAIL)) {
-                blocks.set(level, pos, block.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
                 for (boolean descending : new boolean[]{false, true}) {
                     entity.setShiftKeyDown(descending);
                     for (AABB box : List.of(new AABB(pos).deflate(.05), new AABB(pos).move(0, 1, 0),
@@ -62,29 +64,29 @@ final class BlockIntersectionParity {
                     }
                 }
             }
-            blocks.set(level, pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-            blocks.set(level, pos.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            level.setBlock(pos.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
             var context = new FirstHitContext();
             helper.assertTrue(BlockCollisionQuery.intersects(level, context,
                     new AABB(pos).minmax(new AABB(pos.east())).deflate(.05)), "first shape must collide");
             helper.assertValueEqual(context.reads, 1, "stop shape callbacks immediately after the first collision");
-            liveCallbacks(helper, blocks, pos);
+            liveCallbacks(helper, pos);
             // Mutating an already-indexed palette must change the next answer, not reuse the old boolean.
-            blocks.set(level, pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
             AABB empty = new AABB(pos).deflate(.05);
             helper.assertTrue(!BlockCollisionQuery.intersects(level, CollisionContext.empty(), empty),
                     "palette write invalidates collision candidates");
             // The bridge is block-only; liquids and hard entities remain the caller's responsibility.
             helper.assertTrue(!BlockCollisionQuery.intersects(level, CollisionContext.of(cart), cart.getBoundingBox()),
                     "block query must not include the source or other entities");
-            blocks.set(level, pos.east(), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            level.setBlock(pos.east(), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
             Entity boat = CollisionTestSupport.spawnEntity(helper, EntityType.OAK_BOAT, new Vec3(3.5, 2.1, 3.5));
             try {
                 AABB boatBox = boat.getBoundingBox();
                 helper.assertTrue(!BlockCollisionQuery.intersects(level, CollisionContext.of(entity), boatBox),
                         "boat overlaps no block");
                 helper.assertTrue(!level.noCollision(entity, boatBox), "noCollision still checks hard entities");
-                blocks.set(level, pos, Blocks.WATER.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                level.setBlock(pos, Blocks.WATER.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
                 helper.assertTrue(level.noCollision(boat, boatBox), "water is not a solid collision for this context");
                 helper.assertTrue(!boat.isFree(0, 0, 0), "isFree still rejects liquid after the block query");
                 boat.setPos(level.getWorldBorder().getMaxX() - .25, boat.getY(), boat.getZ());
@@ -97,6 +99,9 @@ final class BlockIntersectionParity {
         } finally {
             entity.discard();
             cart.discard();
+            for (int dx = 0; dx < original.size(); dx++) {
+                level.setBlock(pos.east(dx), original.get(dx), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            }
         }
         EntityCollisionOptimizer.LOGGER.info("ECO_BLOCK_INTERSECTION_PARITY cases={} first_hit=true live_palette=true caller_checks=true lithium={} result=passed",
                 cases, FabricLoader.getInstance().isModLoaded("lithium"));
@@ -106,23 +111,23 @@ final class BlockIntersectionParity {
         return new BlockCollisions<>(level, context, box, false, (pos, shape) -> shape).hasNext();
     }
 
-    private static void liveCallbacks(GameTestHelper helper, ChunkFixtureBlocks blocks, BlockPos origin) {
+    private static void liveCallbacks(GameTestHelper helper, BlockPos origin) {
         ServerLevel level = helper.getLevel();
         AABB box = new AABB(origin).minmax(new AABB(origin.east(2))).deflate(.05);
         List<BlockPos> expected = null;
         for (boolean optimized : new boolean[]{false, true}) {
-            blocks.set(level, origin, Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-            blocks.set(level, origin.east(), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-            blocks.set(level, origin.east(2), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-            MutationContext context = new MutationContext(level, blocks, origin);
+            level.setBlock(origin, Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            level.setBlock(origin.east(), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            level.setBlock(origin.east(2), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+            MutationContext context = new MutationContext(level, origin);
             boolean collided = optimized ? BlockCollisionQuery.intersects(level, context, box) : reference(level, context, box);
             helper.assertTrue(collided, "callback-created block collides");
             if (!optimized) expected = context.positions;
             else helper.assertValueEqual(context.positions, expected, "live palette writes and nested queries preserve vanilla callback order");
         }
-        blocks.set(level, origin, Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-        blocks.set(level, origin.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-        blocks.set(level, origin.east(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+        level.setBlock(origin, Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+        level.setBlock(origin.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+        level.setBlock(origin.east(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
     }
 
     private static Method lithiumQuery() {
@@ -162,21 +167,19 @@ final class BlockIntersectionParity {
 
     private static final class MutationContext extends FirstHitContext {
         private final ServerLevel level;
-        private final ChunkFixtureBlocks blocks;
         private final BlockPos origin;
         private final List<BlockPos> positions = new ArrayList<>();
 
-        MutationContext(ServerLevel level, ChunkFixtureBlocks blocks, BlockPos origin) {
+        MutationContext(ServerLevel level, BlockPos origin) {
             this.level = level;
-            this.blocks = blocks;
             this.origin = origin;
         }
 
         @Override public VoxelShape getCollisionShape(BlockState state, CollisionGetter getter, BlockPos pos) {
             positions.add(pos.immutable());
             if (pos.equals(origin)) {
-                blocks.set(level, origin.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-                blocks.set(level, origin.east(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                level.setBlock(origin.east(), Blocks.STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                level.setBlock(origin.east(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
                 BlockCollisionQuery.intersects(level, CollisionContext.empty(), new AABB(origin.above(4)));
                 return Shapes.empty();
             }
