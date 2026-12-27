@@ -13,6 +13,8 @@
     "EntityMovementTestInvoker",
     "EntityVelocityAccessor",
     "EntityBodyTestAccess",
+    "LevelCollisionTestAccess",
+    "CollisionTableTestAccess",
     "BlockMaskScanAccess",
     "EntityCollisionInvoker",
     "PistonProgressAccessor",

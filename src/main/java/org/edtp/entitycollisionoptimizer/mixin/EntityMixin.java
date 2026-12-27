@@ -4,7 +4,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import org.edtp.entitycollisionoptimizer.collision.CollisionBodyAccess;
 import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
-import org.edtp.entitycollisionoptimizer.collision.CollisionRevisions;
 import org.edtp.entitycollisionoptimizer.collision.entity.CollisionAccess;
 import org.edtp.entitycollisionoptimizer.collision.entity.IndexedEntity;
 import org.objectweb.asm.Opcodes;
@@ -91,8 +90,13 @@ public abstract class EntityMixin implements CollisionCacheState {
 
     @Inject(method = {"addPassenger", "removePassenger"}, at = @At("RETURN"))
     private void eco$passengersChanged(Entity passenger, CallbackInfo ci) {
-        CollisionRevisions.invalidateVehicles();
         eco$invalidateCollisionCache();
         ((CollisionCacheState) passenger).eco$invalidateCollisionCache();
+        // Moving a branch changes the root of every rider below it, even when their seats stay put.
+        if (!passenger.getPassengers().isEmpty()) {
+            for (Entity rider : passenger.getIndirectPassengers()) {
+                ((CollisionCacheState) rider).eco$invalidateCollisionCache();
+            }
+        }
     }
 }

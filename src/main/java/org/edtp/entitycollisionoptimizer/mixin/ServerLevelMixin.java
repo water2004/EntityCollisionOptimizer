@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin implements CollisionAccess {
-    @Unique private final LevelCollisions eco$collisions = new LevelCollisions();
+    @Unique private final LevelCollisions eco$collisions = new LevelCollisions((ServerLevel) (Object) this);
 
     @Override
     public LevelCollisions eco$collisions() {

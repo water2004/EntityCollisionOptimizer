@@ -2,6 +2,7 @@ package org.edtp.entitycollisionoptimizer.collision.entity;
 
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Continuation;
 import net.minecraft.world.entity.Entity;
@@ -14,10 +15,10 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team.CollisionRule;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.collision.CollisionCacheState;
+import org.edtp.entitycollisionoptimizer.collision.CollisionTeams;
 import org.edtp.entitycollisionoptimizer.collision.blocks.BlockCollisionQuery;
 import org.edtp.entitycollisionoptimizer.gametest.mixin.EntityBodyTestAccess;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,6 +34,7 @@ public final class MetadataRefreshChecks {
         metadataRequests(helper);
         spatialTeams(helper);
         independentLevels(helper);
+        independentScoreboards(helper);
         staleSectionTransfer(helper);
         nestedQuery(helper);
         movementDuringRefresh(helper);
@@ -288,6 +290,19 @@ public final class MetadataRefreshChecks {
         }
     }
 
+    private static void independentScoreboards(GameTestHelper helper) {
+        var active = (CollisionTeams) helper.getLevel().getScoreboard();
+        ServerScoreboard isolated = new ServerScoreboard(helper.getLevel().getServer()) {
+            @Override public void onTeamChanged(PlayerTeam team) { } // No packets for this detached board.
+        };
+        var other = (CollisionTeams) isolated;
+        long before = active.eco$teamRevision();
+        long initial = other.eco$teamRevision();
+        new PlayerTeam(isolated, "eco-isolated").setCollisionRule(CollisionRule.NEVER);
+        helper.assertTrue(other.eco$teamRevision() != initial, "rule changes invalidate the owning scoreboard");
+        helper.assertValueEqual(active.eco$teamRevision(), before, "a different scoreboard remains valid");
+    }
+
     private static void staleSectionTransfer(GameTestHelper helper) {
         try (var index = new SpatialIndex()) {
             AABB box = new AABB(0, 0, 0, 1, 1, 1);
@@ -424,20 +439,15 @@ public final class MetadataRefreshChecks {
 
     private static final class Fixture implements AutoCloseable {
         final GameTestHelper helper;
-        final LevelCollisions collisions = new LevelCollisions();
+        final LevelCollisions collisions;
         final CollisionStateTable bodies;
         final Vec3 origin;
 
         Fixture(GameTestHelper helper) {
+            collisions = new LevelCollisions(helper.getLevel());
             this.helper = helper;
             origin = helper.absoluteVec(new Vec3(2, 2, 2));
-            try {
-                Field table = LevelCollisions.class.getDeclaredField("bodies");
-                table.setAccessible(true);
-                bodies = (CollisionStateTable) table.get(collisions);
-            } catch (ReflectiveOperationException failure) {
-                throw new AssertionError("Cannot inject isolated metadata fixture", failure);
-            }
+            bodies = BodyFixture.bodies(collisions);
         }
 
         Probe add(double offset) {

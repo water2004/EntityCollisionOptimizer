@@ -6,8 +6,8 @@ import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import org.edtp.entitycollisionoptimizer.collision.CollisionBodyAccess;
+import org.edtp.entitycollisionoptimizer.gametest.mixin.CollisionTableTestAccess;
 
-import java.lang.reflect.Field;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
@@ -16,7 +16,7 @@ import java.util.concurrent.locks.LockSupport;
 public final class PushBatchLeaseChecks {
     private PushBatchLeaseChecks() {}
 
-    public static void release(GameTestHelper helper) throws ReflectiveOperationException {
+    public static void release(GameTestHelper helper) {
         try (var fixture = new Fixture(helper); var batch = fixture.collect()) {
             helper.assertValueEqual(batch.size(), 1, "lease fixture has one target");
             int slot = ((CollisionBodyAccess) (Object) fixture.target).eco$boundBodySlot(fixture.bodies);
@@ -26,7 +26,7 @@ public final class PushBatchLeaseChecks {
             int during;
             boolean retained;
             try {
-                synchronized (fixture.context) {
+                synchronized (fixture.bodies.index) {
                     closer.start();
                     awaitBlocked(closer);
                     during = fixture.borrowers();
@@ -55,7 +55,7 @@ public final class PushBatchLeaseChecks {
         }
     }
 
-    public static void pushRun(GameTestHelper helper) throws ReflectiveOperationException {
+    public static void pushRun(GameTestHelper helper) {
         try (var fixture = new Fixture(helper); var other = new CollisionStateTable(new SpatialIndex())) {
             try (var first = fixture.collect()) {
                 helper.assertTrue(first.isSingleRun(), "ordinary targets form one run");
@@ -76,7 +76,7 @@ public final class PushBatchLeaseChecks {
             AtomicReference<Throwable> failure = new AtomicReference<>();
             Thread runner = worker("eco-lease-push", () -> batch.applyPushRun(fixture.source, 0, 1), failure);
             try {
-                synchronized (fixture.context) {
+                synchronized (fixture.bodies.index) {
                     runner.start();
                     awaitBlocked(runner);
                     int capacity = fixture.bodies.columns.entities.length;
@@ -119,21 +119,14 @@ public final class PushBatchLeaseChecks {
         if (failure.get() != null) throw new AssertionError("Batch worker failed", failure.get());
     }
 
-    private static Field field(Class<?> type, String name) throws NoSuchFieldException {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
-
     private static final class Fixture implements AutoCloseable {
-        final LevelCollisions collisions = new LevelCollisions();
+        final LevelCollisions collisions;
         final CollisionStateTable bodies;
-        final SpatialIndex context;
         final Probe source, target;
 
-        Fixture(GameTestHelper helper) throws ReflectiveOperationException {
-            bodies = (CollisionStateTable) field(LevelCollisions.class, "bodies").get(collisions);
-            context = (SpatialIndex) field(LevelCollisions.class, "spatialIndex").get(collisions);
+        Fixture(GameTestHelper helper) {
+            collisions = new LevelCollisions(helper.getLevel());
+            bodies = BodyFixture.bodies(collisions);
             source = new Probe(helper.getLevel());
             source.setPos(helper.absoluteVec(new Vec3(2, 2, 2)));
             collisions.addEntity(source);
@@ -148,9 +141,11 @@ public final class PushBatchLeaseChecks {
         }
 
         PushBatch collect() { return collisions.collectPushable(source, null, Team.CollisionRule.ALWAYS); }
-        int borrowers() throws IllegalAccessException, NoSuchFieldException {
-            return field(CollisionStateTable.class, "borrowers").getInt(bodies);
+
+        int borrowers() {
+            return ((CollisionTableTestAccess) (Object) bodies).eco$borrowers();
         }
+
         @Override public void close() { collisions.close(); }
     }
 

@@ -22,8 +22,6 @@ public final class PushBatch implements AutoCloseable {
 
     void prepare(QueryResult result, LivingEntity source, long revisionBeforeQuery) {
         synchronized (CollisionStateTable.ACCESS_LOCK) {
-            borrowed = true;
-            bodies.borrow();
             size = result.size();
             nonPassengerCount = result.nonPassengerCount();
             singleRun = result.singleRun;
@@ -41,6 +39,9 @@ public final class PushBatch implements AutoCloseable {
                 }
             }
             ownershipRevision = bodies.ownershipTransferRevision();
+            // Both monitors protect the slots during binding. The lease starts at handoff.
+            bodies.borrow();
+            borrowed = true;
         }
     }
 
