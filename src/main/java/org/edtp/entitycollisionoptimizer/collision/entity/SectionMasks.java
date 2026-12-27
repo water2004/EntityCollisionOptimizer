@@ -6,8 +6,8 @@ import net.minecraft.world.phys.AABB;
 import java.util.Arrays;
 
 /**
- * Conservative push filter for dense sections. Each group of 64 members has one
- * eligibility word and 16 words per axis. A set bit still requires an exact AABB test.
+ * Spatial filter for dense sections. Each group of 64 members has one
+ * push eligibility word and 16 spatial bins per axis.
  */
 final class SectionMasks {
     private static final int WIDTH = 16;
@@ -86,6 +86,33 @@ final class SectionMasks {
             }
             prefix = 0;
         }
+    }
+
+    // Interior bins guarantee strict overlap on that axis. Edge bins need exact bounds.
+    private long interior(int start, int end) {
+        return start + 1 < end ? range(start + 1, end - 1) : 0;
+    }
+
+    boolean visitIntersections(SectionMembers section, EntityQuery query, AABB box, int limit) {
+        int minX = bin(box.minX, originX), maxX = bin(box.maxX, originX);
+        int minY = WIDTH + bin(box.minY, originY), maxY = WIDTH + bin(box.maxY, originY);
+        int minZ = 2 * WIDTH + bin(box.minZ, originZ), maxZ = 2 * WIDTH + bin(box.maxZ, originZ);
+        for (int group = 0, base = 0; group < limit; group += Long.SIZE, base += STRIDE) {
+            long x = interior(base + minX, base + maxX);
+            long possible = x | words[base + minX] | words[base + maxX];
+            if (possible == 0) continue;
+            long z = interior(base + minZ, base + maxZ);
+            possible &= z | words[base + minZ] | words[base + maxZ];
+            if (possible == 0) continue;
+            long y = interior(base + minY, base + maxY);
+            possible &= y | words[base + minY] | words[base + maxY];
+            // A callback may append new members to a group we have not visited yet.
+            possible &= -1L >>> (Long.SIZE - Math.min(Long.SIZE, limit - group));
+            if (possible == 0) continue;
+            if (!query.visitGroup(section, group, possible, x & y & z)) return false;
+            if (query.finished()) return true;
+        }
+        return true;
     }
 
     boolean scanPushable(SectionMembers section, AABB box, PushQuery query) {
