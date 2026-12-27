@@ -54,7 +54,7 @@ function Start-Sleep { param([int]$Seconds) }
 
 Push-Location $fixture
 try {
-    foreach ($mc in @('26.1', '26.2', '26.3')) {
+    foreach ($mc in @('26.1', '26.2', '26.3', '26.4.1')) {
         Properties $mc "1.0.0-mc$mc-alpha.8"
         $metadata = & "$scripts/release-metadata.ps1" -RefName "v1.0.0-mc$mc-alpha.8" -RefType tag
         Assert ($metadata.Tag -eq 'v1.0.0-alpha.8' -and $metadata.Prerelease -and $metadata.Branch -eq $mc -and -not $metadata.CreatesRelease) 'Version alpha tag appends to shared prerelease.'
@@ -64,7 +64,7 @@ try {
         $metadata = & "$scripts/release-metadata.ps1" -RefName "v1.0.0+mc$mc" -RefType tag
         Assert ($metadata.Tag -eq 'v1.0.0' -and -not $metadata.Prerelease -and $metadata.Branch -eq $mc -and -not $metadata.CreatesRelease) 'Version stable tag appends to shared stable release.'
     }
-    Properties '26.3' '1.0.0+mc26.3'
+    Properties '26.4.1' '1.0.0+mc26.4.1'
     $metadata = & "$scripts/release-metadata.ps1" -RefName 'v1.0.0' -RefType tag
     Assert ($metadata.Tag -eq 'v1.0.0' -and -not $metadata.Prerelease -and $metadata.CreatesRelease) 'Common stable tag.'
     Expect-Failure { & "$scripts/release-metadata.ps1" -RefName 'v1.0.0+mc26.1' -RefType tag }

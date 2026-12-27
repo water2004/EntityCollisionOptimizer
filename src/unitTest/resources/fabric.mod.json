@@ -14,9 +14,9 @@
     "entity_collision_optimizer-unit.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.17.0",
+    "fabricloader": ">=0.20.0",
     "fabric-api": "*",
-    "minecraft": "~26.3",
+    "minecraft": "~26.4.1",
     "entity_collision_optimizer": "*"
   }
 }

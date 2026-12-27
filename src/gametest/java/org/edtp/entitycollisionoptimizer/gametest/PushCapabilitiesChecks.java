@@ -17,6 +17,8 @@ final class PushCapabilitiesChecks {
         expect(helper, new EntityPushOverride(level), false, true);
         expect(helper, new InheritedPushOverride(level), false, true);
         expect(helper, new VectorPushOverride(level), false, false);
+        expect(helper, new AddComponentsOverride(level), false, false);
+        expect(helper, new AddVectorOverride(level), false, false);
         expect(helper, new VelocityGetterOverride(level), false, false);
         expect(helper, new VelocitySetterOverride(level), false, false);
         expect(helper, new DoPushOverride(level), true, false);
@@ -45,6 +47,14 @@ final class PushCapabilitiesChecks {
     private static final class VectorPushOverride extends Zombie {
         VectorPushOverride(ServerLevel level) { super(EntityTypes.ZOMBIE, level); }
         @Override public void push(double x, double y, double z) { super.push(x, y, z); }
+    }
+    private static final class AddComponentsOverride extends Zombie {
+        AddComponentsOverride(ServerLevel level) { super(EntityTypes.ZOMBIE, level); }
+        @Override public void addDeltaMovement(double x, double y, double z) { super.addDeltaMovement(x, y, z); }
+    }
+    private static final class AddVectorOverride extends Zombie {
+        AddVectorOverride(ServerLevel level) { super(EntityTypes.ZOMBIE, level); }
+        @Override public void addDeltaMovement(Vec3 velocity) { super.addDeltaMovement(velocity); }
     }
     private static final class VelocityGetterOverride extends Zombie {
         VelocityGetterOverride(ServerLevel level) { super(EntityTypes.ZOMBIE, level); }

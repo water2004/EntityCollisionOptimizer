@@ -34,7 +34,7 @@ public abstract class EntityTrackingMixin {
     @Inject(method = {"onTickingStart(Lnet/minecraft/world/entity/Entity;)V",
             "onTickingEnd(Lnet/minecraft/world/entity/Entity;)V"}, at = @At("RETURN"))
     private void eco$tickingChanged(Entity entity, CallbackInfo ci) {
-        // 26.3 living-entity pushability depends on entity ticking, even without movement.
+        // Since 26.3, living-entity pushability depends on entity ticking, even without movement.
         ((CollisionCacheState) entity).eco$invalidateCollisionCache();
     }
 }

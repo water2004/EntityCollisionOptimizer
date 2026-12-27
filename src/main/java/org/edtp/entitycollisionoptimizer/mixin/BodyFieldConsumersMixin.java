@@ -3,7 +3,7 @@ package org.edtp.entitycollisionoptimizer.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 
-/** Position, velocity and noPhysics consumers from the 26.3 bytecode audit. Every target uses the same transformer. */
+/** Position, velocity and noPhysics consumers from the 26.4.1 bytecode audit. Every target uses the same transformer. */
 @Pseudo
 @Mixin(targets = {
         "net.minecraft.world.entity.item.ItemEntity", "net.minecraft.world.entity.projectile.ShulkerBullet",

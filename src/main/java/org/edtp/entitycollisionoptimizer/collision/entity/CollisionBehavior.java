@@ -17,6 +17,9 @@ public record CollisionBehavior(boolean derivedTeam, boolean potentialHardCollid
                 boolean hardOnly = type.getMethod("canCollideWith", Entity.class).getDeclaringClass() == Entity.class;
                 boolean vanillaVelocity = type.getMethod("push", double.class, double.class, double.class)
                     .getDeclaringClass() == Entity.class
+                    && type.getMethod("addDeltaMovement", double.class, double.class, double.class)
+                        .getDeclaringClass() == Entity.class
+                    && type.getMethod("addDeltaMovement", Vec3.class).getDeclaringClass() == Entity.class
                     && type.getMethod("getDeltaMovement").getDeclaringClass() == Entity.class
                     && type.getMethod("setDeltaMovement", Vec3.class).getDeclaringClass() == Entity.class;
                 Class<?> push = type.getMethod("push", Entity.class).getDeclaringClass();
